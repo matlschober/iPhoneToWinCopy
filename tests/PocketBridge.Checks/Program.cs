@@ -79,6 +79,29 @@ try
     var mirrored = ImageSupport.Orient(source, 2);
     mirrored.CopyPixels(output, 6, 0);
     Check(output.SequenceEqual(new byte[] { 0, 0, 255, 255, 0, 0 }), "EXIF mirror orientation");
+    var left = ImageSupport.Rotate(source, 270);
+    left.CopyPixels(output, 3, 0);
+    Check(left.PixelWidth == 1 && left.PixelHeight == 2 && output.SequenceEqual(new byte[] { 0, 0, 255, 255, 0, 0 }), "Turning left rotates the pixels 90 degrees counterclockwise");
+
+    var sourcePath = Path.Combine(root, "rotation-source.jpg");
+    var exportPath = Path.Combine(root, "rotation-export.png");
+    var jpeg = new JpegBitmapEncoder();
+    var exif = new BitmapMetadata("jpg");
+    exif.SetQuery("/app1/ifd/{ushort=274}", (ushort)6);
+    const int width = 2100;
+    const int height = 10;
+    var fullSize = BitmapSource.Create(width, height, 96, 96, PixelFormats.Rgb24, null, new byte[width * height * 3], width * 3);
+    jpeg.Frames.Add(BitmapFrame.Create(fullSize, null, exif, null));
+    using (var jpegFile = File.Create(sourcePath)) jpeg.Save(jpegFile);
+    var sourceBytes = File.ReadAllBytes(sourcePath);
+    ImageSupport.SaveRotatedPng(sourcePath, exportPath, 180);
+    using (var pngFile = File.OpenRead(exportPath))
+    {
+        var export = new PngBitmapDecoder(pngFile, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        Check(export.PixelWidth == height && export.PixelHeight == width && ImageSupport.Orientation(export) == 1,
+            "PNG export applies manual and EXIF rotation at full resolution without a second EXIF rotation");
+    }
+    Check(File.ReadAllBytes(sourcePath).SequenceEqual(sourceBytes), "PNG export preserves the received original bytes");
 #endif
     client.DefaultRequestHeaders.Remove("X-Pocket-Key");
     client.DefaultRequestHeaders.Add("X-Pocket-Key", server.Key);

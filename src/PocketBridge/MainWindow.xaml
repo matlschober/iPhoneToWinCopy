@@ -74,13 +74,22 @@
           <StackPanel><TextBlock Text="VORSCHAU" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Muted}"/><TextBlock x:Name="ItemTitle" FontSize="22" FontWeight="SemiBold" Margin="0,12,0,7" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="ItemMeta" FontSize="12" Foreground="{StaticResource Muted}"/></StackPanel>
           <Border Grid.Row="1" Background="White" CornerRadius="12" Margin="0,24,0,24" ClipToBounds="True">
             <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <Image x:Name="PhotoPreview" Margin="16" Stretch="Uniform"/>
               <TextBox x:Name="TextPreview" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="24" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="17" Foreground="{StaticResource Ink}"/>
               <TextBlock x:Name="PreviewError" Visibility="Collapsed" Margin="24" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+              <StackPanel x:Name="PhotoTools" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,14" Visibility="Collapsed">
+                <Button Content="↶ 90°" Click="RotatePhotoLeft_Click" ToolTip="90° nach links drehen" AutomationProperties.Name="90° nach links drehen" Margin="0,0,8,0"/>
+                <Button Content="↷ 90°" Click="RotatePhotoRight_Click" ToolTip="90° nach rechts drehen" AutomationProperties.Name="90° nach rechts drehen"/>
+              </StackPanel>
             </Grid>
           </Border>
           <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel Orientation="Horizontal"><Button x:Name="CopyButton" Content="Kopieren" Click="Copy_Click" Style="{StaticResource Primary}" MinWidth="120" Margin="0,0,10,0"/><Button Content="Speichern …" Click="Save_Click"/></StackPanel>
+            <WrapPanel>
+              <Button x:Name="CopyButton" Content="Kopieren" Click="Copy_Click" Style="{StaticResource Primary}" MinWidth="120" Margin="0,0,10,0"/>
+              <Button x:Name="SaveButton" Content="Speichern …" Click="Save_Click"/>
+              <Button x:Name="SaveOriginalButton" Content="Original speichern …" Click="SaveOriginal_Click" Margin="10,0,0,0" Visibility="Collapsed"/>
+            </WrapPanel>
             <Button Grid.Column="1" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" Click="Delete_Click" ToolTip="Aus dem Eingang löschen" AutomationProperties.Name="Eintrag löschen" Background="Transparent" Foreground="{StaticResource Muted}"/>
           </Grid>
         </Grid>

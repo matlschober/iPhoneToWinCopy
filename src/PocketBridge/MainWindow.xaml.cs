@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private readonly ReceiverServer _server;
     private readonly ReceiptSpeaker _speaker;
     private readonly int _port;
+    private readonly Dictionary<string, int> _imageRotations = [];
     private BitmapSource? _bitmap;
     private bool _ready, _closing, _closed;
     private string BaseUrl => $"http://{AddressBox.SelectedItem ?? "127.0.0.1"}:{_port}";
@@ -103,6 +104,7 @@ public partial class MainWindow : Window
         DetailView.Visibility = item == null ? Visibility.Collapsed : Visibility.Visible;
         EmptyView.Visibility = item == null ? Visibility.Visible : Visibility.Collapsed;
         PhotoPreview.Source = null; TextPreview.Text = ""; _bitmap = null;
+        PhotoTools.Visibility = Visibility.Collapsed;
         if (item == null) return;
         ItemTitle.Text = item.Name; ItemMeta.Text = item.Summary + "  ·  " + item.TimeLabel;
         TextPreview.Visibility = item.Kind == "text" ? Visibility.Visible : Visibility.Collapsed;
@@ -120,7 +122,8 @@ public partial class MainWindow : Window
                 stream.Position = 0;
                 var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
                 image.DecodePixelWidth = Math.Min(frame.PixelWidth, 2048); image.StreamSource = stream; image.EndInit(); image.Freeze();
-                _bitmap = ImageSupport.Orient(image, ImageSupport.Orientation(frame)); PhotoPreview.Source = _bitmap;
+                _bitmap = ImageSupport.Orient(image, ImageSupport.Orientation(frame));
+                PhotoTools.Visibility = Visibility.Visible;
             }
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException)
@@ -128,8 +131,26 @@ public partial class MainWindow : Window
             PreviewError.Text = "Für dieses Foto ist keine Vorschau verfügbar. HEIC und WebP benötigen ggf. einen Windows-Codec. Du kannst das Original weiterhin speichern.";
             PreviewError.Visibility = Visibility.Visible; CopyButton.IsEnabled = false;
         }
+        UpdatePhotoRotation(item);
         if (SystemParameters.ClientAreaAnimation)
             DetailView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+    }
+    private void UpdatePhotoRotation(InboxItem item)
+    {
+        var rotation = _bitmap == null ? 0 : _imageRotations.GetValueOrDefault(item.Id);
+        PhotoPreview.Source = _bitmap == null ? null : ImageSupport.Rotate(_bitmap, rotation);
+        SaveButton.Content = rotation == 0 ? "Speichern …" : "Als PNG speichern …";
+        SaveOriginalButton.Visibility = rotation == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+    private void RotatePhotoLeft_Click(object sender, RoutedEventArgs e) => RotatePhoto(-90);
+    private void RotatePhotoRight_Click(object sender, RoutedEventArgs e) => RotatePhoto(90);
+    private void RotatePhoto(int degrees)
+    {
+        if (_bitmap == null || Selected is not { } item) return;
+        var rotation = (_imageRotations.GetValueOrDefault(item.Id) + degrees + 360) % 360;
+        if (rotation == 0) _imageRotations.Remove(item.Id);
+        else _imageRotations[item.Id] = rotation;
+        UpdatePhotoRotation(item);
     }
     private void Copy_Click(object sender, RoutedEventArgs e)
     {
@@ -141,34 +162,45 @@ public partial class MainWindow : Window
             {
                 // Clipboard receives the full-resolution image, not the reduced preview.
                 using var stream = File.OpenRead(_store.DataPath(item));
-                var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-                var frame = decoder.Frames[0];
-                var oriented = ImageSupport.Orient(frame, ImageSupport.Orientation(frame)); oriented.Freeze();
+                var oriented = ImageSupport.ReadOrientedPhoto(stream);
                 var data = new DataObject();
                 data.SetImage(oriented);
                 using var png = new MemoryStream();
-                var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(oriented)); encoder.Save(png);
+                ImageSupport.WritePng(oriented, png);
                 data.SetData("PNG", new MemoryStream(png.ToArray()));
                 Clipboard.SetDataObject(data, true);
             }
             Notify("In die Zwischenablage kopiert.");
         });
     }
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private void Save_Click(object sender, RoutedEventArgs e) => SaveItem();
+    private void SaveOriginal_Click(object sender, RoutedEventArgs e) => SaveItem(original: true);
+    private void SaveItem(bool original = false)
     {
         if (Selected is not { } item) return;
+        var rotation = original || _bitmap == null ? 0 : _imageRotations.GetValueOrDefault(item.Id);
         var dialog = new SaveFileDialog
         {
-            FileName = item.Kind == "text" ? "Text-" + item.Received.ToLocalTime().ToString("yyyyMMdd-HHmmss") + ".txt" : item.Name,
-            Filter = item.Kind == "text" ? "Textdatei (*.txt)|*.txt|Alle Dateien (*.*)|*.*" : "Originaldatei (*" + Path.GetExtension(item.Name) + ")|*" + Path.GetExtension(item.Name),
+            Title = rotation == 0 ? "Speichern" : "Gedrehtes Bild als PNG speichern",
+            FileName = rotation != 0 ? Path.GetFileNameWithoutExtension(item.Name) + "-gedreht.png"
+                : item.Kind == "text" ? "Text-" + item.Received.ToLocalTime().ToString("yyyyMMdd-HHmmss") + ".txt" : item.Name,
+            Filter = rotation != 0 ? "PNG-Bild (*.png)|*.png"
+                : item.Kind == "text" ? "Textdatei (*.txt)|*.txt|Alle Dateien (*.*)|*.*" : "Originaldatei (*" + Path.GetExtension(item.Name) + ")|*" + Path.GetExtension(item.Name),
             AddExtension = true, OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) == true) TryAction(() => { File.Copy(_store.DataPath(item), dialog.FileName, true); Notify("Gespeichert: " + dialog.FileName); });
+        if (dialog.ShowDialog(this) != true) return;
+        TryAction(() =>
+        {
+            var path = _store.DataPath(item);
+            if (rotation == 0) File.Copy(path, dialog.FileName, true);
+            else ImageSupport.SaveRotatedPng(path, dialog.FileName, rotation);
+            Notify("Gespeichert: " + dialog.FileName);
+        });
     }
     private void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (Selected is not { } item) return;
-        TryAction(() => { _store.Delete(item); Refresh(); Notify("Aus dem Eingang gelöscht."); });
+        TryAction(() => { _store.Delete(item); _imageRotations.Remove(item.Id); Refresh(); Notify("Aus dem Eingang gelöscht."); });
     }
     private void CopyLink_Click(object sender, RoutedEventArgs e) => TryAction(() => { Clipboard.SetText(PairingUrl); Notify("Verbindungslink kopiert."); });
     private void Pause_Click(object sender, RoutedEventArgs e)
@@ -206,7 +238,7 @@ public partial class MainWindow : Window
         dialog.ShowDialog();
         if (dialog.Choice == CleanupChoice.Cancel) return false;
         if (dialog.Choice == CleanupChoice.Keep) return true;
-        try { _store.Clear(); Refresh(); Notify("Der Eingang wurde geleert."); return true; }
+        try { _store.Clear(); _imageRotations.Clear(); Refresh(); Notify("Der Eingang wurde geleert."); return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Refresh();

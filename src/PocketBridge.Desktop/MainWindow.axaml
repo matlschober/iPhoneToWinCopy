@@ -32,12 +32,23 @@
       </Border>
       <Grid Grid.Column="2" Margin="28" RowDefinitions="Auto,*,Auto">
         <StackPanel Spacing="8"><TextBlock Text="VORSCHAU" FontSize="10" Classes="muted"/><TextBlock x:Name="ItemTitle" Text="Bereit für deinen Transfer." FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="ItemMeta" Text="Fotos und Text vom iPhone direkt hierher." Classes="muted" FontSize="12"/></StackPanel>
-        <Border Grid.Row="1" Background="White" CornerRadius="12" Margin="0,23"><Grid>
-          <Image x:Name="PhotoPreview" Stretch="Uniform" Margin="18"/>
+        <Border Grid.Row="1" Background="White" CornerRadius="12" Margin="0,23"><Grid RowDefinitions="*,Auto">
+          <LayoutTransformControl x:Name="PhotoLayout" Margin="18"><Image x:Name="PhotoPreview" Stretch="Uniform"/></LayoutTransformControl>
           <TextBox x:Name="TextPreview" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" BorderThickness="0" Background="Transparent" Padding="22" FontSize="17" IsVisible="False"/>
           <TextBlock x:Name="PreviewMessage" Text="Ein Foto. Ein Link. Ein bisschen Text." TextWrapping="Wrap" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="25"/>
+          <StackPanel x:Name="PhotoTools" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" Margin="0,0,0,14" IsVisible="False">
+            <Button Content="↶ 90°" Click="RotatePhotoLeft_Click" ToolTip.Tip="90° nach links drehen" AutomationProperties.Name="90° nach links drehen"/>
+            <Button Content="↷ 90°" Click="RotatePhotoRight_Click" ToolTip.Tip="90° nach rechts drehen" AutomationProperties.Name="90° nach rechts drehen"/>
+          </StackPanel>
         </Grid></Border>
-        <Grid Grid.Row="2" ColumnDefinitions="*,Auto"><StackPanel Orientation="Horizontal" Spacing="10"><Button x:Name="CopyButton" Content="Kopieren" Classes="primary" Click="Copy_Click" IsEnabled="False"/><Button x:Name="SaveButton" Content="Speichern …" Click="Save_Click" IsEnabled="False"/></StackPanel><Button Grid.Column="1" Content="Löschen" Click="Delete_Click"/></Grid>
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+          <WrapPanel ItemSpacing="10" LineSpacing="6">
+            <Button x:Name="CopyButton" Content="Kopieren" Classes="primary" Click="Copy_Click" IsEnabled="False"/>
+            <Button x:Name="SaveButton" Content="Speichern …" Click="Save_Click" IsEnabled="False"/>
+            <Button x:Name="SaveOriginalButton" Content="Original speichern …" Click="SaveOriginal_Click" IsVisible="False"/>
+          </WrapPanel>
+          <Button Grid.Column="1" Content="Löschen" Click="Delete_Click"/>
+        </Grid>
       </Grid>
     </Grid>
     <Border Grid.Row="2" Background="White" BorderBrush="#E5E9F2" BorderThickness="0,1,0,0" Padding="24,0"><TextBlock x:Name="Feedback" Text="Lokal im Netzwerk · Keine Cloud" VerticalAlignment="Center" FontSize="11" Classes="muted" TextTrimming="CharacterEllipsis"/></Border>

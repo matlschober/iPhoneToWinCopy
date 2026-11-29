@@ -3,6 +3,8 @@ using System.Net.Http;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -115,6 +117,34 @@ internal static class UiChecks
         Check(countLabel.Text == "0/2", "Search count includes zero matches");
         store.Delete(other); search.Clear();
         Check(countLabel.Text == "1", "Clearing search restores total-only counter");
+
+        InboxItem photo;
+        using (var data = new MemoryStream())
+        {
+            var bitmap = BitmapSource.Create(2, 1, 96, 96, PixelFormats.Rgb24, null, new byte[] { 255, 0, 0, 0, 0, 255 }, 6);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(bitmap));
+            png.Save(data);
+            data.Position = 0;
+            photo = store.AddAsync("photo.png", "image", "image/png", data, data.Length, default).GetAwaiter().GetResult();
+        }
+        var preview = (Image)window.FindName("PhotoPreview");
+        var photoTools = (StackPanel)window.FindName("PhotoTools");
+        var save = (Button)window.FindName("SaveButton");
+        var saveOriginal = (Button)window.FindName("SaveOriginalButton");
+        Pump(() => preview.Source is BitmapSource { PixelWidth: 2, PixelHeight: 1 });
+        Click(window, "↷ 90°");
+        Check(preview.Source is BitmapSource { PixelWidth: 1, PixelHeight: 2 } && (string)save.Content == "Als PNG speichern …" && saveOriginal.IsVisible,
+            "Turning right updates the photo preview and offers both PNG and original saving");
+        var inbox = (ListBox)window.FindName("InboxList");
+        inbox.SelectedItem = store.Items.Single(item => item.Kind == "text");
+        Check(!photoTools.IsVisible && !saveOriginal.IsVisible, "Text does not inherit the photo rotation");
+        inbox.SelectedItem = photo;
+        Check(preview.Source is BitmapSource { PixelWidth: 1, PixelHeight: 2 }, "Reopening the photo restores its rotation");
+        Click(window, "↶ 90°");
+        Check(preview.Source is BitmapSource { PixelWidth: 2, PixelHeight: 1 } && (string)save.Content == "Speichern …" && !saveOriginal.IsVisible,
+            "Turning back restores the preview and original saving");
+        store.Delete(photo); search.Text = "UI fixture"; search.Clear();
 
         Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
         {

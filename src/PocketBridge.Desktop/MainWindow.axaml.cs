@@ -1,10 +1,12 @@
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using QRCoder;
+using SkiaSharp;
 
 namespace PocketBridge.Desktop;
 
@@ -15,6 +17,7 @@ public partial class MainWindow : Window
     private readonly LinuxSpeaker _speaker;
     private readonly FileStream _instanceLock;
     private readonly int _port;
+    private readonly Dictionary<string, int> _imageRotations = [];
     private Bitmap? _preview, _qr, _clipboardImage;
     private bool _ready, _closing, _closed;
     private string BaseUrl => $"http://{AddressBox.SelectedItem ?? "127.0.0.1"}:{_port}";
@@ -73,10 +76,12 @@ public partial class MainWindow : Window
     {
         PhotoPreview.Source = null; _preview?.Dispose(); _preview = null; TextPreview.Text = "";
         TextPreview.IsVisible = false; PreviewMessage.IsVisible = true;
+        PhotoTools.IsVisible = false;
         var item = Selected;
         CopyButton.IsEnabled = SaveButton.IsEnabled = item != null;
         if (item == null)
         {
+            UpdatePhotoRotation(null);
             ItemTitle.Text = "Bereit für deinen Transfer."; ItemMeta.Text = "Fotos und Text vom iPhone direkt hierher.";
             PreviewMessage.Text = "Ein Foto. Ein Link. Ein bisschen Text."; return;
         }
@@ -89,6 +94,7 @@ public partial class MainWindow : Window
                 var width = CheckImageSize(_store.DataPath(item));
                 using var stream = File.OpenRead(_store.DataPath(item));
                 _preview = Bitmap.DecodeToWidth(stream, Math.Min(width, 2048)); PhotoPreview.Source = _preview;
+                PhotoTools.IsVisible = true;
             }
             PreviewMessage.IsVisible = false;
         }
@@ -97,10 +103,28 @@ public partial class MainWindow : Window
             PreviewMessage.Text = "Keine Vorschau für dieses Format verfügbar. Das Original kann weiterhin gespeichert werden.";
             CopyButton.IsEnabled = false;
         }
+        UpdatePhotoRotation(item);
+    }
+    private void UpdatePhotoRotation(InboxItem? item)
+    {
+        var rotation = _preview == null || item == null ? 0 : _imageRotations.GetValueOrDefault(item.Id);
+        PhotoLayout.LayoutTransform = new RotateTransform(rotation);
+        SaveButton.Content = rotation == 0 ? "Speichern …" : "Als PNG speichern …";
+        SaveOriginalButton.IsVisible = rotation != 0;
+    }
+    private void RotatePhotoLeft_Click(object? sender, RoutedEventArgs e) => RotatePhoto(-90);
+    private void RotatePhotoRight_Click(object? sender, RoutedEventArgs e) => RotatePhoto(90);
+    private void RotatePhoto(int degrees)
+    {
+        if (_preview == null || Selected is not { } item) return;
+        var rotation = (_imageRotations.GetValueOrDefault(item.Id) + degrees + 360) % 360;
+        if (rotation == 0) _imageRotations.Remove(item.Id);
+        else _imageRotations[item.Id] = rotation;
+        UpdatePhotoRotation(item);
     }
     private static int CheckImageSize(string path)
     {
-        using var codec = SkiaSharp.SKCodec.Create(path);
+        using var codec = SKCodec.Create(path);
         if (codec == null) throw new NotSupportedException("Kein passender Bilddecoder verfügbar.");
         if ((long)codec.Info.Width * codec.Info.Height > 80_000_000) throw new NotSupportedException("Bild zu groß für die Vorschau.");
         return codec.Info.Width;
@@ -123,24 +147,56 @@ public partial class MainWindow : Window
             Notify("In die Zwischenablage kopiert.");
         });
     }
-    private async void Save_Click(object? sender, RoutedEventArgs e)
+    private async void Save_Click(object? sender, RoutedEventArgs e) => await SaveItemAsync();
+    private async void SaveOriginal_Click(object? sender, RoutedEventArgs e) => await SaveItemAsync(original: true);
+    private async Task SaveItemAsync(bool original = false)
     {
         if (Selected is not { } item) return;
+        var rotation = original || _preview == null ? 0 : _imageRotations.GetValueOrDefault(item.Id);
         await TryAsync(async () =>
         {
             var name = item.Kind == "text" ? "Text-" + item.Received.ToLocalTime().ToString("yyyyMMdd-HHmmss") + ".txt" : item.Name;
-            var target = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Original speichern", SuggestedFileName = name, ShowOverwritePrompt = true });
+            var options = new FilePickerSaveOptions { Title = "Speichern", SuggestedFileName = name, ShowOverwritePrompt = true };
+            if (rotation != 0)
+            {
+                options.Title = "Gedrehtes Bild als PNG speichern";
+                options.SuggestedFileName = Path.GetFileNameWithoutExtension(name) + "-gedreht.png";
+                options.DefaultExtension = "png";
+                options.FileTypeChoices = [FilePickerFileTypes.ImagePng];
+            }
+            using var target = await StorageProvider.SaveFilePickerAsync(options);
             if (target == null) return;
-            await using var input = File.OpenRead(_store.DataPath(item));
-            await using var output = await target.OpenWriteAsync();
-            if (output.CanSeek) output.SetLength(0);
-            await input.CopyToAsync(output); Notify("Gespeichert: " + target.Name);
+            var path = _store.DataPath(item);
+            if (target.TryGetLocalPath() is { } targetPath && string.Equals(Path.GetFullPath(targetPath), Path.GetFullPath(path), AppPaths.Comparison))
+                throw new IOException("Bitte einen anderen Speicherort als die Datei im Eingang wählen.");
+
+            await using var input = File.OpenRead(path);
+            using var png = rotation == 0 ? null : EncodeRotatedPng(input, rotation);
+            await using (var output = await target.OpenWriteAsync())
+            {
+                if (output.CanSeek) output.SetLength(0);
+                if (png == null) await input.CopyToAsync(output);
+                else png.SaveTo(output);
+            }
+            Notify("Gespeichert: " + target.Name);
         });
+    }
+    private static SKData EncodeRotatedPng(Stream input, int rotation)
+    {
+        using var source = SKBitmap.Decode(input) ?? throw new NotSupportedException("Kein passender Bilddecoder verfügbar.");
+        var swapDimensions = rotation is 90 or 270;
+        using var result = new SKBitmap(source.Info.WithSize(swapDimensions ? source.Height : source.Width, swapDimensions ? source.Width : source.Height));
+        using var canvas = new SKCanvas(result);
+        canvas.Clear(SKColors.Transparent);
+        canvas.Translate(result.Width / 2f, result.Height / 2f);
+        canvas.RotateDegrees(rotation);
+        canvas.DrawBitmap(source, -source.Width / 2f, -source.Height / 2f);
+        return result.Encode(SKEncodedImageFormat.Png, 100) ?? throw new IOException("Das gedrehte Bild konnte nicht als PNG gespeichert werden.");
     }
     private async void Delete_Click(object? sender, RoutedEventArgs e)
     {
         if (Selected is not { } item) return;
-        await TryAsync(() => { _store.Delete(item); Refresh(); Notify("Aus dem Eingang gelöscht."); return Task.CompletedTask; });
+        await TryAsync(() => { _store.Delete(item); _imageRotations.Remove(item.Id); Refresh(); Notify("Aus dem Eingang gelöscht."); return Task.CompletedTask; });
     }
     private async void CopyLink_Click(object? sender, RoutedEventArgs e) => await TryAsync(async () => { if (Clipboard != null) await Clipboard.SetTextAsync(PairingUrl); Notify("Verbindungslink kopiert."); });
     private async void Rotate_Click(object? sender, RoutedEventArgs e) => await TryAsync(() => { _server.RotateKey(); UpdateQr(); Notify("Zugangsschlüssel erneuert. iPhone neu verbinden."); return Task.CompletedTask; });

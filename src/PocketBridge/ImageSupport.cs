@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -33,5 +34,46 @@ public static class ImageSupport
         var result = new TransformedBitmap(source, new MatrixTransform(matrix));
         result.Freeze();
         return result;
+    }
+
+    public static BitmapSource Rotate(BitmapSource source, int degrees) => Orient(source, degrees switch
+    {
+        90 => 6,
+        180 => 3,
+        270 => 8,
+        _ => 1
+    });
+
+    internal static BitmapSource ReadOrientedPhoto(Stream stream)
+    {
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var frame = decoder.Frames[0];
+        var image = Orient(frame, Orientation(frame));
+        image.Freeze();
+        return image;
+    }
+
+    internal static void WritePng(BitmapSource image, Stream output)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        encoder.Save(output);
+    }
+
+    public static void SaveRotatedPng(string sourcePath, string destinationPath, int degrees)
+    {
+        using var input = File.OpenRead(sourcePath);
+        var image = Rotate(ReadOrientedPhoto(input), degrees);
+        var stagingPath = Path.Combine(Path.GetDirectoryName(destinationPath)!, Path.GetRandomFileName());
+        var output = new FileStream(stagingPath, FileMode.CreateNew, FileAccess.Write);
+        try
+        {
+            using (output) WritePng(image, output);
+            File.Move(stagingPath, destinationPath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(stagingPath);
+        }
     }
 }
