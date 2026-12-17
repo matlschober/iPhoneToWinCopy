@@ -7,14 +7,33 @@ namespace PocketBridge;
 public sealed class ReceiptSpeaker(Action<string> reportError) : IDisposable
 {
     private object? _voice;
+    private object? _tokens;
+    private IReadOnlyList<SpeechVoice> _voices = [];
     private SpeechSelection? _selection;
     private bool _unavailable;
-    public string Description => EnsureVoice() ? $"Automatisch: {(_selection!.Language == "de" ? "Deutsch" : "Englisch")} · {_selection.Name}" : "Keine passende Windows-Stimme verfügbar. Deutsch oder Englisch in Windows installieren.";
+
+    public string Describe(string language)
+    {
+        var selection = SelectVoice(language);
+        if (selection == null) return UnavailableMessage(language);
+        var prefix = language == ReceiptSpeech.AutomaticLanguage ? "Automatisch: " : "";
+        return $"{prefix}{ReceiptSpeech.LanguageName(selection.Language)} · {selection.Name}";
+    }
+
+    private SpeechSelection? SelectVoice(string language) => EnsureVoices()
+        ? ReceiptSpeech.SelectVoice(ReceiptSpeech.ResolveLanguageTag(language), _voices,
+            allowEnglishFallback: language == ReceiptSpeech.AutomaticLanguage)
+        : null;
+
+    private static string UnavailableMessage(string language) => language == ReceiptSpeech.AutomaticLanguage
+        ? "Keine passende Windows-Stimme verfügbar. Deutsch oder Englisch in Windows installieren."
+        : $"Keine Windows-Stimme für {ReceiptSpeech.LanguageName(language)} verfügbar. Passende Stimme in Windows installieren.";
+
     private static void Release(object? resource)
     {
         if (resource != null && Marshal.IsComObject(resource)) Marshal.FinalReleaseComObject(resource);
     }
-    private bool EnsureVoice()
+    private bool EnsureVoices()
     {
         if (_voice != null) return true;
         if (_unavailable) return false;
@@ -44,10 +63,8 @@ public sealed class ReceiptSpeaker(Action<string> reportError) : IDisposable
                 }
                 finally { Release(tokenObject); }
             }
-            _selection = ReceiptSpeech.SelectVoice(ReceiptSpeech.WindowsLanguage(), voices);
-            if (_selection == null) { _unavailable = true; return false; }
-            object chosen = tokens.Item(_selection.Index);
-            try { voice.Voice = chosen; } finally { Release(chosen); }
+            _voices = voices;
+            _tokens = tokensObject; tokensObject = null;
             _voice = voiceObject; voiceObject = null;
             return true;
         }
@@ -59,15 +76,23 @@ public sealed class ReceiptSpeaker(Action<string> reportError) : IDisposable
         }
         finally { Release(tokensObject); Release(voiceObject); }
     }
-    public void Announce(TransferReceipt receipt, bool preview = false)
+    public void Announce(TransferReceipt receipt, string language, bool preview = false)
     {
         if (receipt.Count <= 0) return;
-        if (!EnsureVoice()) { reportError("Keine deutsche oder englische Windows-Stimme verfügbar. Der Empfang funktioniert weiterhin."); return; }
+        var selection = SelectVoice(language);
+        if (selection == null) { reportError(UnavailableMessage(language)); return; }
         try
         {
             dynamic voice = _voice!;
+            if (selection != _selection)
+            {
+                dynamic tokens = _tokens!;
+                object chosen = tokens.Item(selection.Index);
+                try { voice.Voice = chosen; } finally { Release(chosen); }
+                _selection = selection;
+            }
             // Async + literal text; a preview replaces pending announcements.
-            voice.Speak(ReceiptSpeech.Text(receipt, _selection!.Language), 1 | 16 | (preview ? 2 : 0));
+            voice.Speak(ReceiptSpeech.Text(receipt, selection.Language), 1 | 16 | (preview ? 2 : 0));
         }
         catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { reportError("Sprachausgabe fehlgeschlagen: " + ex.Message); }
     }
@@ -77,5 +102,11 @@ public sealed class ReceiptSpeaker(Action<string> reportError) : IDisposable
         try { ((dynamic)_voice).Speak("", 1 | 2 | 16); }
         catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
     }
-    public void Dispose() { Stop(); Release(_voice); _voice = null; }
+    public void Dispose()
+    {
+        Stop();
+        Release(_voice); _voice = null;
+        Release(_tokens); _tokens = null;
+        _selection = null;
+    }
 }

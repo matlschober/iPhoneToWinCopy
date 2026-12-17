@@ -82,7 +82,9 @@ internal static class UiChecks
         // Exercise the actual native synthesizer, redirecting output to a WAV instead of speakers.
         var speechErrors = new List<string>();
         var speaker = new ReceiptSpeaker(speechErrors.Add);
-        Check(speaker.Description.StartsWith("Automatisch:"), "Native speech engine selects an installed voice");
+        var automaticVoice = speaker.Describe(ReceiptSpeech.AutomaticLanguage);
+        Check(automaticVoice.StartsWith("Automatisch:"), "Native speech engine selects an installed voice");
+        var manualLanguage = automaticVoice.StartsWith("Automatisch: Deutsch") ? "de" : "en";
         object streamObject = Activator.CreateInstance(Type.GetTypeFromProgID("SAPI.SpFileStream")!)!;
         var wavePath = Path.Combine(root, "announcement-check.wav");
         Directory.CreateDirectory(root);
@@ -92,7 +94,7 @@ internal static class UiChecks
             stream.Open(wavePath, 3, false);
             dynamic nativeVoice = typeof(ReceiptSpeaker).GetField("_voice", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(speaker)!;
             nativeVoice.AudioOutputStream = streamObject;
-            speaker.Announce(new TransferReceipt(3, (long)(20.7 * 1048576)));
+            speaker.Announce(new TransferReceipt(3, (long)(20.7 * 1048576)), manualLanguage);
             Check((bool)nativeVoice.WaitUntilDone(15000), "Native async speech synthesis finishes");
             speaker.Stop(); nativeVoice.WaitUntilDone(3000);
             stream.Close();
@@ -149,6 +151,8 @@ internal static class UiChecks
         Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
         {
             var settings = app.Windows.OfType<SettingsWindow>().Single();
+            var languagePicker = (ComboBox)settings.FindName("SpeechLanguage");
+            Check(((ComboBoxItem)languagePicker.SelectedItem).Tag as string == ReceiptSpeech.AutomaticLanguage, "Settings start with the system language selected");
             Check(((TextBlock)settings.FindName("SpeechInfo")).Text.Contains("Automatisch:"), "Installed Windows voice is recognized without speaking");
             Check(settings.FindName("Photos") == null && settings.FindName("FileMb") == null, "Granular limit controls are removed");
             Check(((TextBlock)settings.FindName("FreeSpaceLabel")).Text.Contains("frei von"), "Settings show actual free disk space");
@@ -161,10 +165,24 @@ internal static class UiChecks
             Check(settings.IsVisible && ((TextBlock)settings.FindName("ValidationError")).Text.Length > 0, "Settings show invalid input without saving");
             ((TextBox)settings.FindName("InboxMb")).Text = "512";
             ((CheckBox)settings.FindName("SpeechEnabled")).IsChecked = false;
+            languagePicker.SelectedItem = languagePicker.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "en"));
+            Check(((TextBlock)settings.FindName("SpeechInfo")).Text.Contains("Englisch"), "Changing the selection updates the preview language information");
             Click(settings, "Speichern");
         }));
         ((Button)window.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(!new AppSettings(root).SpeechEnabled, "Settings dialog persists speech switch and single quota");
+        var savedSettings = new AppSettings(root);
+        Check(!savedSettings.SpeechEnabled && savedSettings.SpeechLanguage == "en", "Settings dialog persists the speech switch and manual language");
+        Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+        {
+            var settings = app.Windows.OfType<SettingsWindow>().Single();
+            var languagePicker = (ComboBox)settings.FindName("SpeechLanguage");
+            Check(((ComboBoxItem)languagePicker.SelectedItem).Tag as string == "en", "Reopening settings restores the saved language");
+            languagePicker.SelectedItem = languagePicker.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "de"));
+            // Cancel without invoking the save handler.
+            settings.Close();
+        }));
+        ((Button)window.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(store.Settings.SpeechLanguage == "en", "Closing settings without saving keeps the previous language");
         var movedDirectory = Path.Combine(root, "ui-relocated-cache");
         Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
         {

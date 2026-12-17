@@ -30,10 +30,12 @@ try
         Check((await client.PostAsync("/api/receive", empty)).StatusCode == HttpStatusCode.Unauthorized, "Reject anonymous upload");
     client.DefaultRequestHeaders.Add("X-Pocket-Key", server.Key);
     Check((await client.GetAsync("/api/status")).IsSuccessStatusCode, "Paired status");
-    using (var content = new FormUrlEncodedContent(new Dictionary<string, string> { ["text"] = "Grüße vom iPhone 👋\nhttps://example.com/?a=1&b=2" }))
+    using (var content = new FormUrlEncodedContent(new Dictionary<string, string> { ["text"] = "Gru\u0308ße vom iPhone 👋\r\nhttps://example.com/?a=1&b=2" }))
         Check((await client.PostAsync("/api/receive", content)).IsSuccessStatusCode, "Unicode text and URL upload");
     var text = store.Items.Single();
     Check(store.ReadText(text).Contains("👋") && store.ReadText(text).Contains("\n"), "Text bytes preserved");
+    Check(receipts.Count == 1 && ReceiptSpeech.Text(receipts[0], "de") == "Neuen Text empfangen, 47 Zeichen", "German text announcement counts Unicode characters and line breaks once");
+    Check(ReceiptSpeech.Text(receipts[0], "en") == "New text received, 47 characters", "English text announcement uses the same character count");
     var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=");
     using (var form = new MultipartFormDataContent())
     {
@@ -107,9 +109,11 @@ try
     client.DefaultRequestHeaders.Add("X-Pocket-Key", server.Key);
     var defaults = new AppLimits();
     Check(store.Settings.Current == defaults && defaults.MaxInboxMb == 512, "Default reception quota remains 512 MB");
+    Check(store.Settings.SpeechLanguage == ReceiptSpeech.AutomaticLanguage, "The speech language defaults to the system language");
     var custom = defaults with { MaxInboxMb = 1 };
-    store.Settings.Save(custom, speechEnabled: false);
-    Check(new AppSettings(root).Current == custom && !new AppSettings(root).SpeechEnabled, "Quota and speech preference persist");
+    store.Settings.Save(custom, speechEnabled: false, speechLanguage: "en");
+    var saved = new AppSettings(root);
+    Check(saved.Current == custom && !saved.SpeechEnabled && saved.SpeechLanguage == "en", "Quota and speech preferences persist");
     store.Clear();
     var status = JsonDocument.Parse(await client.GetStringAsync("/api/status"));
     Check(status.RootElement.GetProperty("remainingBytes").GetInt64() == 1048576, "Phone discovers remaining reception capacity");
@@ -139,6 +143,7 @@ try
     }
     store.Clear();
     store.Settings.Save(defaults);
+    Check(new AppSettings(root).SpeechLanguage == "en", "Changing the quota preserves the speech language");
     using (var form = new MultipartFormDataContent())
     {
         var large = new byte[65 * 1048576]; png.CopyTo(large, 0);
@@ -168,8 +173,9 @@ try
     var snapshot = store.Items;
     var originalBytes = File.ReadAllBytes(store.DataPath(snapshot[0]));
     var movedDirectory = Path.Combine(root, "relocated-cache");
-    await store.ApplySettingsAsync(store.Settings.Current with { MaxInboxMb = 1 }, movedDirectory);
+    await store.ApplySettingsAsync(store.Settings.Current with { MaxInboxMb = 1 }, movedDirectory, speechLanguage: "de");
     Check(store.InboxDirectory == movedDirectory && new InboxStore(root).Items.Length == snapshot.Length, "Cache location persists and records survive relocation");
+    Check(new AppSettings(root).SpeechLanguage == "de", "Speech language can be saved alongside a cache relocation");
     Check(File.ReadAllBytes(store.DataPath(snapshot[0])).SequenceEqual(originalBytes) && Directory.GetFiles(originalDirectory).Length == 0, "Relocation preserves bytes and clears previous inbox files");
     var occupiedDirectory = Path.Combine(root, "occupied-cache");
     Directory.CreateDirectory(occupiedDirectory);
@@ -179,8 +185,13 @@ try
     var failedDirectory = Path.Combine(root, "failed-cache");
     using (var locked = new FileStream(store.DataPath(snapshot.Last()), FileMode.Open, FileAccess.Read, FileShare.None))
     {
-        try { await store.ApplySettingsAsync(store.Settings.Current, failedDirectory); Check(false, "Copy failure rolls back"); }
-        catch (IOException) { Check(Directory.GetFiles(failedDirectory).Length == 0 && new AppSettings(root).InboxDirectory == movedDirectory && File.Exists(store.DataPath(snapshot[0])), "Interrupted relocation rolls back copied files and keeps old location"); }
+        try { await store.ApplySettingsAsync(store.Settings.Current, failedDirectory, speechLanguage: "en"); Check(false, "Copy failure rolls back"); }
+        catch (IOException)
+        {
+            var settings = new AppSettings(root);
+            Check(Directory.GetFiles(failedDirectory).Length == 0 && settings.InboxDirectory == movedDirectory && File.Exists(store.DataPath(snapshot[0])), "Interrupted relocation rolls back copied files and keeps old location");
+            Check(settings.SpeechLanguage == "de", "Interrupted relocation preserves the saved speech language");
+        }
     }
     if (OperatingSystem.IsLinux())
     {
@@ -206,6 +217,10 @@ try
     Directory.CreateDirectory(legacyRoot);
     File.WriteAllText(Path.Combine(legacyRoot, "settings.json"), JsonSerializer.Serialize(new AppLimits()));
     Check(new AppSettings(legacyRoot).Current == new AppLimits() && new AppSettings(legacyRoot).InboxDirectory == Path.Combine(legacyRoot, "inbox"), "Existing flat settings files remain compatible");
+    File.WriteAllText(Path.Combine(legacyRoot, "settings.json"), JsonSerializer.Serialize(new { Limits = custom, InboxDirectory = movedDirectory, SpeechEnabled = false }));
+    var legacySettings = new AppSettings(legacyRoot);
+    Check(legacySettings.Current == custom && legacySettings.InboxDirectory == movedDirectory && !legacySettings.SpeechEnabled
+          && legacySettings.SpeechLanguage == ReceiptSpeech.AutomaticLanguage, "Older settings preserve preferences and inherit the system speech language");
 #if WINDOWS_UI_CHECKS
     Check(CleanupDialog.StorageUsage(128 * 1048576L, 512 * 1048576L) == "128,0 MB von 512 MB belegt", "Cleanup usage shows occupied and configured MB");
     Check(CleanupDialog.StorageUsage(1024 * 1048576L, 2048 * 1048576L) == "1,0 GB von 2 GB belegt", "Cleanup usage switches to GB");
@@ -215,10 +230,33 @@ try
     Check(ReceiptSpeech.SelectVoice("de-AT", voices)?.Language == "de", "German Windows selects a German voice across regions");
     Check(ReceiptSpeech.SelectVoice("en-GB", voices)?.Language == "en" && ReceiptSpeech.SelectVoice("fr-FR", voices)?.Language == "en", "English Windows and unsupported languages select English");
     Check(ReceiptSpeech.SelectVoice("de-DE", [voices[1]])?.Language == "en", "Missing German voice falls back to English text and voice");
+    Check(ReceiptSpeech.ResolveLanguageTag(ReceiptSpeech.AutomaticLanguage) == ReceiptSpeech.SystemLanguage()
+          && ReceiptSpeech.ResolveLanguageTag("de") == "de" && ReceiptSpeech.ResolveLanguageTag("en") == "en", "Manual speech languages override the system language");
+    Check(ReceiptSpeech.SelectVoice("de", [voices[1]], allowEnglishFallback: false) == null, "Manually selected German requires a German voice");
     Check(ReceiptSpeech.SelectVoice("fr-FR", [voices[0]]) == null, "Unsupported voice languages are not used to read mismatched text");
     Check(ReceiptSpeech.Text(new TransferReceipt(3, (long)(20.7 * 1048576)), "de") == "3 Dateien mit insgesamt 20,7 Megabyte empfangen.", "German announcement includes localized size");
     Check(ReceiptSpeech.Text(new TransferReceipt(1, 2L * 1073741824), "en") == "1 file with a total of 2.0 gigabytes received.", "English announcement handles singular and GB");
     Check(ReceiptSpeech.Text(new TransferReceipt(1, 100, true), "de").StartsWith("Teilweise empfangen:"), "Partial transfer cannot sound like complete success");
+    (long Characters, string German, string English)[] textCounts =
+    [
+        (999, "999", "999"),
+        (1000, "1000", "1000"),
+        (1234, "etwas mehr als 1200", "just over 1200"),
+        (1250, "knapp 1300", "just under 1300"),
+        (135_172, "knapp 140000", "just under 140000"),
+        (995_000, "knapp 1 Million", "just under 1 million"),
+        (1_428_600, "etwas mehr als 1 Komma 4 Millionen", "just over 1 point 4 million"),
+        (12_740_000, "knapp 13 Millionen", "just under 13 million"),
+        (2_384_000_000, "knapp 2 Komma 4 Milliarden", "just under 2 point 4 billion"),
+        (7_642_000_000, "etwas mehr als 7 Komma 6 Milliarden", "just over 7 point 6 billion"),
+        (long.MaxValue, "etwas mehr als 9 Komma 2 Trillionen", "just over 9 point 2 quintillion")
+    ];
+    foreach (var (characters, german, english) in textCounts)
+    {
+        var receipt = new TransferReceipt(1, characters) { TextCharacterCount = characters };
+        Check(ReceiptSpeech.Text(receipt, "de") == $"Neuen Text empfangen, {german} Zeichen", $"German text announcement for {characters} characters");
+        Check(ReceiptSpeech.Text(receipt, "en") == $"New text received, {english} characters", $"English text announcement for {characters} characters");
+    }
     Check(!string.IsNullOrWhiteSpace(ReceiptSpeech.WindowsLanguage()), "Windows display language detection works");
 #if WINDOWS_UI_CHECKS
     UiChecks.Run();

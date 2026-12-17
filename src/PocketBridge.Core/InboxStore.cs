@@ -90,7 +90,7 @@ public sealed class InboxStore
         foreach (var item in Items) Delete(item);
     }
     // The owner pauses and drains the receiver before applying settings or relocating.
-    public async Task<string?> ApplySettingsAsync(AppLimits limits, string directory, bool? speechEnabled = null)
+    public async Task<string?> ApplySettingsAsync(AppLimits limits, string directory, bool? speechEnabled = null, string? speechLanguage = null)
     {
         limits.Validate();
         var destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
@@ -99,7 +99,7 @@ public sealed class InboxStore
         var items = Items;
         var used = items.Sum(item => item.Size);
         StorageCapacity.Validate(limits.MaxInboxBytes, used, relocating, StorageCapacity.Read(destination).AvailableBytes);
-        if (!relocating) { Settings.Save(limits, original, speechEnabled); return null; }
+        if (!relocating) { Settings.Save(limits, original, speechEnabled, speechLanguage); return null; }
         if (destination.StartsWith(original + Path.DirectorySeparatorChar, AppPaths.Comparison)
             || original.StartsWith(destination + Path.DirectorySeparatorChar, AppPaths.Comparison))
             throw new ArgumentException("Bitte einen Speicherort außerhalb des bisherigen Eingangsordners wählen.");
@@ -128,7 +128,7 @@ public sealed class InboxStore
                 }
             }
             // Commit only after every record has been copied. Original files still exist here.
-            Settings.Save(limits, destination, speechEnabled);
+            Settings.Save(limits, destination, speechEnabled, speechLanguage);
             Volatile.Write(ref _directory, destination);
         }
         catch

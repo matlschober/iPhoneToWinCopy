@@ -46,7 +46,10 @@ public partial class MainWindow : Window
         _server.TransferReceived += receipt =>
         {
             if (_store.Settings.SpeechEnabled && !Dispatcher.HasShutdownStarted)
-                Dispatcher.InvokeAsync(() => { if (!_closing && _store.Settings.SpeechEnabled) _speaker.Announce(receipt); });
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (!_closing && _store.Settings.SpeechEnabled) _speaker.Announce(receipt, _store.Settings.SpeechLanguage);
+                });
         };
         _store.Received += item => Dispatcher.InvokeAsync(() =>
         {
@@ -212,14 +215,15 @@ public partial class MainWindow : Window
     }
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SettingsWindow(this, _store, _speaker, async (limits, directory, speechEnabled) =>
+        var dialog = new SettingsWindow(this, _store, _speaker, async (limits, directory, speechEnabled, speechLanguage) =>
         {
             var wasPaused = _server.Paused;
             await _server.PauseAndDrainAsync();
             try
             {
-                var notice = await _store.ApplySettingsAsync(limits, directory, speechEnabled);
-                if (!speechEnabled) _speaker.Stop();
+                var languageChanged = _store.Settings.SpeechLanguage != speechLanguage;
+                var notice = await _store.ApplySettingsAsync(limits, directory, speechEnabled, speechLanguage);
+                if (!speechEnabled || languageChanged) _speaker.Stop();
                 return notice;
             }
             finally { _server.Paused = wasPaused; }
@@ -227,7 +231,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() == true)
         {
             Refresh();
-            Notify(dialog.SaveNotice ?? "Speicherort und Limits gespeichert. Sie gelten ab der nächsten Übertragung.");
+            Notify(dialog.SaveNotice ?? "Einstellungen gespeichert.");
         }
     }
     private bool ConfirmCleanup(bool exiting)

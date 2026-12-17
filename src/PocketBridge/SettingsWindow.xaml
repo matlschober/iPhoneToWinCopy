@@ -25,7 +25,14 @@
       <Button Content="Standardwert wiederherstellen (512 MB)" Click="Defaults_Click" HorizontalAlignment="Left" Background="#F0F3FA"/>
       <TextBlock Text="SPRACHANSAGE" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="0,25,0,12"/>
       <CheckBox x:Name="SpeechEnabled" Content="Empfang per Sprache bestätigen" FontSize="14" AutomationProperties.Name="Empfang per Sprache bestätigen"/>
-      <TextBlock Text="Eine Ansage pro Übertragung nennt Anzahl und Gesamtgröße. Die Sprache folgt der Windows-Anzeigesprache; Deutsch und Englisch werden unterstützt." TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" LineHeight="19" Margin="0,10,0,8"/>
+      <StackPanel Orientation="Horizontal" Margin="0,10,0,8">
+        <Label Content="Sprache der Ansage" Target="{Binding ElementName=SpeechLanguage}" VerticalAlignment="Center" Padding="0,0,12,0"/>
+        <ComboBox x:Name="SpeechLanguage" AutomationProperties.Name="Sprache der Ansage">
+          <ComboBoxItem Content="Automatisch (Systemsprache)" Tag="auto"/>
+          <ComboBoxItem Content="Deutsch" Tag="de"/>
+          <ComboBoxItem Content="Englisch" Tag="en"/>
+        </ComboBox>
+      </StackPanel>
       <TextBlock x:Name="SpeechInfo" FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
       <Button Content="Ansage testen" Click="TestSpeech_Click" HorizontalAlignment="Left" Margin="0,12,0,0"/>
       <TextBlock x:Name="ValidationError" Foreground="#A13E36" FontSize="12" TextWrapping="Wrap" Margin="0,13,0,8" AutomationProperties.LiveSetting="Polite"/>

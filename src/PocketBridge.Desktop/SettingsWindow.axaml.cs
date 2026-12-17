@@ -9,15 +9,19 @@ internal partial class SettingsWindow : Window
 {
     private readonly InboxStore _store;
     private readonly LinuxSpeaker _speaker;
-    private readonly Func<AppLimits, string, bool, Task<string?>> _apply;
+    private readonly Func<AppLimits, string, bool, string, Task<string?>> _apply;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(5) };
     private bool _saving;
     public string? Notice { get; private set; }
-    public SettingsWindow(InboxStore store, LinuxSpeaker speaker, Func<AppLimits, string, bool, Task<string?>> apply)
+    private string SelectedSpeechLanguage => (SpeechLanguage.SelectedItem as ComboBoxItem)?.Tag as string ?? ReceiptSpeech.AutomaticLanguage;
+    public SettingsWindow(InboxStore store, LinuxSpeaker speaker, Func<AppLimits, string, bool, string, Task<string?>> apply)
     {
         InitializeComponent(); _store = store; _speaker = speaker; _apply = apply;
         LocationBox.Text = store.InboxDirectory; InboxMb.Text = store.Settings.Current.MaxInboxMb.ToString();
-        SpeechEnabled.IsChecked = store.Settings.SpeechEnabled; SpeechInfo.Text = speaker.Description;
+        SpeechEnabled.IsChecked = store.Settings.SpeechEnabled;
+        SpeechLanguage.SelectedItem = SpeechLanguage.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, store.Settings.SpeechLanguage));
+        SpeechInfo.Text = speaker.Describe(SelectedSpeechLanguage);
+        SpeechLanguage.SelectionChanged += (_, _) => SpeechInfo.Text = speaker.Describe(SelectedSpeechLanguage);
         _timer.Tick += (_, _) => UpdateStorage();
         Opened += (_, _) => { UpdateStorage(); _timer.Start(); };
         Closed += (_, _) => _timer.Stop();
@@ -51,7 +55,7 @@ internal partial class SettingsWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException) { ValidationError.Text = "Ordnerauswahl nicht verfügbar: " + ex.Message; }
     }
     private void DefaultFolder_Click(object? sender, RoutedEventArgs e) => LocationBox.Text = Path.Combine(_store.RootDirectory, "inbox");
-    private void TestSpeech_Click(object? sender, RoutedEventArgs e) => _speaker.Announce(new TransferReceipt(3, (long)(20.7 * 1048576)), true);
+    private void TestSpeech_Click(object? sender, RoutedEventArgs e) => _speaker.Announce(new TransferReceipt(3, (long)(20.7 * 1048576)), SelectedSpeechLanguage, preview: true);
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close(false);
     private async void Save_Click(object? sender, RoutedEventArgs e)
     {
@@ -61,7 +65,7 @@ internal partial class SettingsWindow : Window
             if (!int.TryParse(InboxMb.Text, out var mb)) throw new ArgumentException("Bitte eine ganze Zahl in MB eingeben.");
             var limits = new AppLimits { MaxInboxMb = mb }; limits.Validate();
             _saving = true; IsEnabled = false; ValidationError.Text = "Einstellungen werden gespeichert …";
-            Notice = await _apply(limits, LocationBox.Text ?? _store.InboxDirectory, SpeechEnabled.IsChecked == true);
+            Notice = await _apply(limits, LocationBox.Text ?? _store.InboxDirectory, SpeechEnabled.IsChecked == true, SelectedSpeechLanguage);
             _saving = false; Close(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { ValidationError.Text = ex.Message; }

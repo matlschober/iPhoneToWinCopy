@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -103,6 +104,7 @@ public sealed class ReceiverServer(InboxStore store, int port = ReceiverServer.P
             if (!await _uploads.WaitAsync(0, ctx.RequestAborted)) throw new UploadException("Eine Übertragung läuft bereits. Bitte kurz warten.", 429);
             var accepted = new List<string>();
             long acceptedBytes = 0;
+            string? receivedText = null;
             var complete = false;
             try
             {
@@ -146,6 +148,7 @@ public sealed class ReceiverServer(InboxStore store, int port = ReceiverServer.P
                     acceptedBytes += item.Size;
                 }
                 complete = true;
+                if (files.Count == 0) receivedText = text;
                 return Results.Json(new { received = accepted.Count, message = "Am PC angekommen." });
             }
             catch (Exception ex) when (accepted.Count > 0 && ex is not OperationCanceledException)
@@ -158,13 +161,26 @@ public sealed class ReceiverServer(InboxStore store, int port = ReceiverServer.P
                 if (accepted.Count > 0)
                 {
                     // Notification errors must never turn a persisted upload into an HTTP failure.
-                    try { TransferReceived?.Invoke(new TransferReceipt(accepted.Count, acceptedBytes, !complete)); }
+                    try
+                    {
+                        TransferReceived?.Invoke(new TransferReceipt(accepted.Count, acceptedBytes, !complete)
+                        {
+                            TextCharacterCount = receivedText is null ? null : CountTextCharacters(receivedText)
+                        });
+                    }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 }
             }
         });
         _app = app;
         await app.StartAsync();
+    }
+    private static int CountTextCharacters(string text)
+    {
+        var elements = StringInfo.GetTextElementEnumerator(text);
+        var count = 0;
+        while (elements.MoveNext()) count++;
+        return count;
     }
     public async Task PauseAndDrainAsync()
     {

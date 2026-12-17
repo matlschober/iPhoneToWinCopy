@@ -34,7 +34,10 @@ public partial class MainWindow : Window
         _server = new ReceiverServer(_store, port);
         _speaker = new LinuxSpeaker(message => Dispatcher.UIThread.Post(() => Notify(message)));
         _store.Received += item => Dispatcher.UIThread.Post(() => { SearchBox.Text = ""; Refresh(item.Id); Notify("Empfangen: " + item.Name); });
-        _server.TransferReceived += receipt => Dispatcher.UIThread.Post(() => { if (!_closing && _store.Settings.SpeechEnabled) _speaker.Announce(receipt); });
+        _server.TransferReceived += receipt => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_closing && _store.Settings.SpeechEnabled) _speaker.Announce(receipt, _store.Settings.SpeechLanguage);
+        });
         var addresses = ReceiverServer.Addresses();
         AddressBox.ItemsSource = addresses.Length > 0 ? addresses : ["127.0.0.1"];
         AddressBox.SelectedIndex = 0;
@@ -207,10 +210,16 @@ public partial class MainWindow : Window
     }
     private async void Settings_Click(object? sender, RoutedEventArgs e)
     {
-        var window = new SettingsWindow(_store, _speaker, async (limits, directory, speech) =>
+        var window = new SettingsWindow(_store, _speaker, async (limits, directory, speechEnabled, speechLanguage) =>
         {
             var paused = _server.Paused; await _server.PauseAndDrainAsync();
-            try { var notice = await _store.ApplySettingsAsync(limits, directory, speech); if (!speech) _speaker.Stop(); return notice; }
+            try
+            {
+                var languageChanged = _store.Settings.SpeechLanguage != speechLanguage;
+                var notice = await _store.ApplySettingsAsync(limits, directory, speechEnabled, speechLanguage);
+                if (!speechEnabled || languageChanged) _speaker.Stop();
+                return notice;
+            }
             finally { _server.Paused = paused; }
         });
         if (await window.ShowDialog<bool>(this)) { Refresh(); Notify(window.Notice ?? "Einstellungen gespeichert."); }

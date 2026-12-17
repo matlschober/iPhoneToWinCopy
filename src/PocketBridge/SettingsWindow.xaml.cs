@@ -10,17 +10,20 @@ namespace PocketBridge;
 public partial class SettingsWindow : Window
 {
     private readonly InboxStore _store;
-    private readonly Func<AppLimits, string, bool, Task<string?>> _apply;
+    private readonly Func<AppLimits, string, bool, string, Task<string?>> _apply;
     private readonly ReceiptSpeaker _speaker;
     private readonly DispatcherTimer _diskRefresh = new() { Interval = TimeSpan.FromSeconds(5) };
     private bool _saving;
     public string? SaveNotice { get; private set; }
-    public SettingsWindow(Window owner, InboxStore store, ReceiptSpeaker speaker, Func<AppLimits, string, bool, Task<string?>> apply)
+    private string SelectedSpeechLanguage => (SpeechLanguage.SelectedItem as ComboBoxItem)?.Tag as string ?? ReceiptSpeech.AutomaticLanguage;
+    public SettingsWindow(Window owner, InboxStore store, ReceiptSpeaker speaker, Func<AppLimits, string, bool, string, Task<string?>> apply)
     {
         InitializeComponent(); Owner = owner; _store = store; _apply = apply; _speaker = speaker;
         LocationBox.Text = store.InboxDirectory; Populate(store.Settings.Current);
         SpeechEnabled.IsChecked = store.Settings.SpeechEnabled;
-        SpeechInfo.Text = speaker.Description;
+        SpeechLanguage.SelectedItem = SpeechLanguage.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, store.Settings.SpeechLanguage));
+        SpeechInfo.Text = speaker.Describe(SelectedSpeechLanguage);
+        SpeechLanguage.SelectionChanged += (_, _) => SpeechInfo.Text = speaker.Describe(SelectedSpeechLanguage);
         _diskRefresh.Tick += (_, _) => UpdateStorage();
         Loaded += (_, _) => { UpdateStorage(); _diskRefresh.Start(); };
         Closed += (_, _) => _diskRefresh.Stop();
@@ -32,7 +35,7 @@ public partial class SettingsWindow : Window
         ValidationError.Text = "";
     }
     private void Defaults_Click(object sender, RoutedEventArgs e) => Populate(new AppLimits());
-    private void TestSpeech_Click(object sender, RoutedEventArgs e) => _speaker.Announce(new TransferReceipt(3, (long)(20.7 * 1048576)), preview: true);
+    private void TestSpeech_Click(object sender, RoutedEventArgs e) => _speaker.Announce(new TransferReceipt(3, (long)(20.7 * 1048576)), SelectedSpeechLanguage, preview: true);
     private void DefaultFolder_Click(object sender, RoutedEventArgs e) => LocationBox.Text = Path.Combine(_store.RootDirectory, "inbox");
     private void Browse_Click(object sender, RoutedEventArgs e)
     {
@@ -84,7 +87,7 @@ public partial class SettingsWindow : Window
             limits.Validate();
             _saving = true; IsEnabled = false;
             ValidationError.Text = "Einstellungen werden gespeichert …";
-            SaveNotice = await _apply(limits, LocationBox.Text, SpeechEnabled.IsChecked == true);
+            SaveNotice = await _apply(limits, LocationBox.Text, SpeechEnabled.IsChecked == true, SelectedSpeechLanguage);
             _saving = false; IsEnabled = true;
             DialogResult = true;
         }
