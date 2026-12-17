@@ -82,11 +82,16 @@ public sealed class ReceiverServer(InboxStore store, int port = ReceiverServer.P
             if (!IPAddress.TryParse(ctx.Request.Host.Host, out _) && ctx.Request.Host.Host != "localhost")
             { ctx.Response.StatusCode = 400; return; }
             try { await next(ctx); }
-            catch (UploadException ex) { ctx.Response.StatusCode = ex.Status; await ctx.Response.WriteAsJsonAsync(new { error = ex.Message }); }
-            catch (BadHttpRequestException ex) { ctx.Response.StatusCode = ex.StatusCode; await ctx.Response.WriteAsJsonAsync(new { error = "Die Übertragung ist unvollständig oder ungültig." }); }
-            catch (InvalidDataException) { ctx.Response.StatusCode = 507; await ctx.Response.WriteAsJsonAsync(new { error = $"Die Übertragung ist zu groß für den freien Empfangsspeicher ({StorageCapacity.Format(store.RemainingBytes(limits))}) oder enthält ungültige Formulardaten." }); }
+            catch (UploadException ex) { ctx.Response.StatusCode = ex.Status; await ctx.Response.WriteAsJsonAsync(new { error = ex.Localize(RequestText(ctx)) }); }
+            catch (BadHttpRequestException ex) { ctx.Response.StatusCode = ex.StatusCode; await ctx.Response.WriteAsJsonAsync(new { error = RequestText(ctx)["UploadInvalid"] }); }
+            catch (InvalidDataException)
+            {
+                var ui = RequestText(ctx);
+                ctx.Response.StatusCode = 507;
+                await ctx.Response.WriteAsJsonAsync(new { error = ui.Format("UploadInvalidForm", StorageCapacity.Format(store.RemainingBytes(limits), ui)) });
+            }
             catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested) { }
-            catch (IOException) { ctx.Response.StatusCode = 507; await ctx.Response.WriteAsJsonAsync(new { error = "Speichern am PC fehlgeschlagen. Bitte Speicherplatz prüfen." }); }
+            catch (IOException) { ctx.Response.StatusCode = 507; await ctx.Response.WriteAsJsonAsync(new { error = RequestText(ctx)["UploadSaveFailed"] }); }
         });
         app.MapGet("/", () => Asset("index.html", "text/html; charset=utf-8"));
         app.MapGet("/app.css", () => Asset("app.css", "text/css; charset=utf-8"));
@@ -100,30 +105,30 @@ public sealed class ReceiverServer(InboxStore store, int port = ReceiverServer.P
         app.MapPost("/api/receive", async (HttpContext ctx) =>
         {
             Authorize(ctx);
-            if (Paused) throw new UploadException("Der Empfang am PC ist pausiert.", 503);
-            if (!await _uploads.WaitAsync(0, ctx.RequestAborted)) throw new UploadException("Eine Übertragung läuft bereits. Bitte kurz warten.", 429);
+            if (Paused) throw new UploadException("UploadPaused", 503);
+            if (!await _uploads.WaitAsync(0, ctx.RequestAborted)) throw new UploadException("UploadBusy", 429);
             var accepted = new List<string>();
             long acceptedBytes = 0;
             string? receivedText = null;
             var complete = false;
             try
             {
-                if (Paused) throw new UploadException("Der Empfang am PC ist pausiert.", 503);
+                if (Paused) throw new UploadException("UploadPaused", 503);
                 var limits = (AppLimits)ctx.Items[typeof(AppLimits)]!;
-                if (store.RemainingBytes(limits) == 0) throw new UploadException("Der Empfangsspeicher ist voll. Bitte Einträge löschen oder den Speicherrahmen erhöhen.", 507);
-                if (!ctx.Request.HasFormContentType) throw new UploadException("Formulardaten erwartet (text oder files).");
+                if (store.RemainingBytes(limits) == 0) throw new UploadException("UploadFull", 507);
+                if (!ctx.Request.HasFormContentType) throw new UploadException("UploadFormExpected");
                 var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
                 var text = form["text"].ToString();
-                if (string.IsNullOrWhiteSpace(text) && form.Files.Count == 0) throw new UploadException("Bitte Text oder ein Foto auswählen.");
+                if (string.IsNullOrWhiteSpace(text) && form.Files.Count == 0) throw new UploadException("UploadSelectContent");
                 var totalBytes = (string.IsNullOrWhiteSpace(text) ? 0 : Encoding.UTF8.GetByteCount(text)) + form.Files.Sum(file => file.Length);
                 store.CheckQuota(totalBytes, limits);
                 if (totalBytes > StorageCapacity.Read(store.InboxDirectory).AvailableBytes)
-                    throw new UploadException("Auf dem Laufwerk des Zwischenspeichers ist nicht mehr genug freier Platz für diese Übertragung.", 507);
+                    throw new UploadException("UploadDriveSpace", 507);
                 // Validate every file before committing any record.
                 var files = new List<(IFormFile File, string Mime, string Extension)>();
                 foreach (var file in form.Files)
                 {
-                    if (file.Length == 0) throw new UploadException("Ein Foto ist leer.");
+                    if (file.Length == 0) throw new UploadException("UploadEmptyPhoto");
                     await using var source = file.OpenReadStream();
                     var header = new byte[32];
                     var length = await source.ReadAsync(header, ctx.RequestAborted);
@@ -149,11 +154,13 @@ public sealed class ReceiverServer(InboxStore store, int port = ReceiverServer.P
                 }
                 complete = true;
                 if (files.Count == 0) receivedText = text;
-                return Results.Json(new { received = accepted.Count, message = "Am PC angekommen." });
+                return Results.Json(new { received = accepted.Count, message = RequestText(ctx)["UploadReceived"] });
             }
             catch (Exception ex) when (accepted.Count > 0 && ex is not OperationCanceledException)
             {
-                return Results.Json(new { received = accepted.Count, error = "Ein Teil ist angekommen. " + (ex is UploadException ? ex.Message : "Der Rest konnte nicht gespeichert werden.") }, statusCode: 207);
+                var ui = RequestText(ctx);
+                var reason = ex is UploadException upload ? upload.Localize(ui) : ui["UploadRestFailed"];
+                return Results.Json(new { received = accepted.Count, error = ui.Format("UploadPartial", reason) }, statusCode: 207);
             }
             finally
             {
@@ -192,7 +199,16 @@ public sealed class ReceiverServer(InboxStore store, int port = ReceiverServer.P
     {
         var supplied = ctx.Request.Headers["X-Pocket-Key"].ToString();
         if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied), Encoding.UTF8.GetBytes(Key)))
-            throw new UploadException("Verbindung abgelaufen. Bitte den QR-Code am PC erneut scannen.", 401);
+            throw new UploadException("UploadExpired", 401);
+    }
+    private static UiText RequestText(HttpContext context)
+    {
+        var language = context.Request.GetTypedHeaders().AcceptLanguage
+            .Where(item => item.Quality != 0)
+            .OrderByDescending(item => item.Quality ?? 1)
+            .Select(item => item.Value.ToString().Split('-')[0].ToLowerInvariant())
+            .FirstOrDefault(tag => tag is "de" or "en");
+        return language is null ? UiText.German : UiText.ForLanguageTag(language);
     }
     private static IResult Asset(string name, string type)
     {
@@ -208,7 +224,7 @@ public sealed class ReceiverServer(InboxStore store, int port = ReceiverServer.P
         if (b.StartsWith("II\x2A\0"u8) || b.StartsWith("MM\0\x2A"u8)) return ("image/tiff", ".tif");
         if (b.Length >= 12 && b[..4].SequenceEqual("RIFF"u8) && b.Slice(8, 4).SequenceEqual("WEBP"u8)) return ("image/webp", ".webp");
         if (b.Length >= 12 && b.Slice(4, 4).SequenceEqual("ftyp"u8) && new[] { "heic", "heix", "hevc", "hevx", "mif1", "msf1" }.Contains(Encoding.ASCII.GetString(b.Slice(8, 4)))) return ("image/heic", ".heic");
-        throw new UploadException("Dieses Dateiformat wird nicht unterstützt. Bitte ein Foto als JPEG, PNG, HEIC, WebP, GIF, BMP oder TIFF senden.", 415);
+        throw new UploadException("UploadUnsupported", 415);
     }
     public async ValueTask DisposeAsync()
     {

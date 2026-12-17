@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using static PocketBridge.UiText;
 
 namespace PocketBridge.Desktop;
 
@@ -9,15 +10,18 @@ internal partial class SettingsWindow : Window
 {
     private readonly InboxStore _store;
     private readonly LinuxSpeaker _speaker;
-    private readonly Func<AppLimits, string, bool, string, Task<string?>> _apply;
+    private readonly Func<AppLimits, string, bool, string, string, string, Task<string?>> _apply;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(5) };
     private bool _saving;
     public string? Notice { get; private set; }
     private string SelectedSpeechLanguage => (SpeechLanguage.SelectedItem as ComboBoxItem)?.Tag as string ?? ReceiptSpeech.AutomaticLanguage;
-    public SettingsWindow(InboxStore store, LinuxSpeaker speaker, Func<AppLimits, string, bool, string, Task<string?>> apply)
+    public SettingsWindow(InboxStore store, LinuxSpeaker speaker,
+        Func<AppLimits, string, bool, string, string, string, Task<string?>> apply)
     {
         InitializeComponent(); _store = store; _speaker = speaker; _apply = apply;
         LocationBox.Text = store.InboxDirectory; InboxMb.Text = store.Settings.Current.MaxInboxMb.ToString();
+        Appearance.SelectedItem = Appearance.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, store.Settings.Appearance));
+        UiLanguage.SelectedItem = UiLanguage.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, store.Settings.UiLanguage));
         SpeechEnabled.IsChecked = store.Settings.SpeechEnabled;
         SpeechLanguage.SelectedItem = SpeechLanguage.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, store.Settings.SpeechLanguage));
         SpeechInfo.Text = speaker.Describe(SelectedSpeechLanguage);
@@ -33,26 +37,26 @@ internal partial class SettingsWindow : Window
         try
         {
             var disk = StorageCapacity.Read(LocationBox.Text ?? _store.InboxDirectory);
-            FreeSpaceLabel.Text = $"{StorageCapacity.Format(disk.AvailableBytes)} frei von {StorageCapacity.Format(disk.TotalBytes)}";
-            CapacityHint.Text = $"Eingang: {StorageCapacity.Format(_store.UsedBytes)} belegt.";
+            FreeSpaceLabel.Text = T("DiskFreeOf", StorageCapacity.Format(disk.AvailableBytes), StorageCapacity.Format(disk.TotalBytes));
+            CapacityHint.Text = T("InboxUsage", StorageCapacity.Format(_store.UsedBytes));
             if (int.TryParse(InboxMb.Text, out var mb) && mb > 0)
             {
                 var moving = !string.Equals(LocationBox.Text, _store.InboxDirectory, AppPaths.Comparison);
                 var required = StorageCapacity.RequiredBytes(mb * 1048576L, _store.UsedBytes, moving);
-                CapacityHint.Text += $" Zusätzlich benötigt: {StorageCapacity.Format(required)}.";
-                if (required > disk.AvailableBytes) CapacityHint.Text += " Nicht genug freier Laufwerksspeicher.";
+                CapacityHint.Text += " " + T("AdditionalSpace", StorageCapacity.Format(required));
+                if (required > disk.AvailableBytes) CapacityHint.Text += " " + T("AdditionalFreeWarning");
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { FreeSpaceLabel.Text = "Speicher nicht verfügbar"; CapacityHint.Text = ex.Message; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { FreeSpaceLabel.Text = T("DiskUnavailable"); CapacityHint.Text = ex.Message; }
     }
     private async void Browse_Click(object? sender, RoutedEventArgs e)
     {
         try
         {
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Übergeordneten Ordner wählen", AllowMultiple = false });
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = T("ChooseParentFolder"), AllowMultiple = false });
             if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } path) LocationBox.Text = Path.Combine(path, "PocketBridge-Eingang");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException) { ValidationError.Text = "Ordnerauswahl nicht verfügbar: " + ex.Message; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException) { ValidationError.Text = T("FolderPickerFailed", ex.Message); }
     }
     private void DefaultFolder_Click(object? sender, RoutedEventArgs e) => LocationBox.Text = Path.Combine(_store.RootDirectory, "inbox");
     private void TestSpeech_Click(object? sender, RoutedEventArgs e) => _speaker.Announce(new TransferReceipt(3, (long)(20.7 * 1048576)), SelectedSpeechLanguage, preview: true);
@@ -62,10 +66,12 @@ internal partial class SettingsWindow : Window
         if (_saving) return;
         try
         {
-            if (!int.TryParse(InboxMb.Text, out var mb)) throw new ArgumentException("Bitte eine ganze Zahl in MB eingeben.");
+            if (!int.TryParse(InboxMb.Text, out var mb)) throw new ArgumentException(T("EnterWholeMb"));
             var limits = new AppLimits { MaxInboxMb = mb }; limits.Validate();
-            _saving = true; IsEnabled = false; ValidationError.Text = "Einstellungen werden gespeichert …";
-            Notice = await _apply(limits, LocationBox.Text ?? _store.InboxDirectory, SpeechEnabled.IsChecked == true, SelectedSpeechLanguage);
+            _saving = true; IsEnabled = false; ValidationError.Text = T("SavingSettings");
+            var appearance = (Appearance.SelectedItem as ComboBoxItem)?.Tag as string ?? AppSettings.SystemAppearance;
+            var uiLanguage = (UiLanguage.SelectedItem as ComboBoxItem)?.Tag as string ?? UiText.Automatic;
+            Notice = await _apply(limits, LocationBox.Text ?? _store.InboxDirectory, SpeechEnabled.IsChecked == true, SelectedSpeechLanguage, appearance, uiLanguage);
             _saving = false; Close(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { ValidationError.Text = ex.Message; }

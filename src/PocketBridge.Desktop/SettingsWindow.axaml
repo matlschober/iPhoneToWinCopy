@@ -1,29 +1,77 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PocketBridge.Desktop.SettingsWindow"
-        Title="Speicher &amp; Sprache · PocketBridge" Width="650" Height="760" MinWidth="530" MinHeight="580" WindowStartupLocation="CenterOwner">
-  <Grid Margin="27" RowDefinitions="*,Auto">
-    <ScrollViewer><StackPanel Spacing="14">
-      <TextBlock Text="Speicher &amp; Sprache" FontSize="26" FontWeight="SemiBold"/>
-      <TextBlock Text="ZWISCHENSPEICHER" FontSize="10" Classes="muted" Margin="0,12,0,0"/>
-      <TextBox x:Name="LocationBox" IsReadOnly="True" TextChanged="Storage_Changed"/>
-      <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="Ordner wählen …" Click="Browse_Click"/><Button Content="Standardordner" Click="DefaultFolder_Click"/></StackPanel>
-      <TextBlock Text="Im gewählten Ordner wird »PocketBridge-Eingang« angelegt. Vorhandene Einträge werden beim Speichern übernommen." TextWrapping="Wrap" Classes="muted" FontSize="12"/>
-      <Border Background="#EEF2FA" Padding="15" CornerRadius="10"><StackPanel Spacing="7"><TextBlock x:Name="FreeSpaceLabel" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock x:Name="CapacityHint" TextWrapping="Wrap" Classes="muted" FontSize="12"/></StackPanel></Border>
-      <Grid ColumnDefinitions="*,145"><TextBlock Text="Maximaler Empfangsspeicher (MB)" VerticalAlignment="Center"/><TextBox x:Name="InboxMb" Grid.Column="1" TextChanged="Storage_Changed"/></Grid>
-      <TextBlock Text="Fotos und Texte teilen sich diesen Rahmen. Entscheidend ist der noch freie Platz. Das Limit reserviert keinen Laufwerksspeicher und löscht keine Einträge. Standard: 512 MB." TextWrapping="Wrap" Classes="muted" FontSize="12"/>
-      <TextBlock Text="SPRACHANSAGE" FontSize="10" Classes="muted" Margin="0,12,0,0"/>
-      <CheckBox x:Name="SpeechEnabled" Content="Empfang per Sprache bestätigen"/>
-      <StackPanel Orientation="Horizontal" Spacing="12">
-        <TextBlock Text="Sprache der Ansage" VerticalAlignment="Center"/>
-        <ComboBox x:Name="SpeechLanguage" AutomationProperties.Name="Sprache der Ansage">
-          <ComboBoxItem Content="Automatisch (Systemsprache)" Tag="auto"/>
-          <ComboBoxItem Content="Deutsch" Tag="de"/>
-          <ComboBoxItem Content="Englisch" Tag="en"/>
-        </ComboBox>
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PocketBridge.Desktop.SettingsWindow"
+        Title="{DynamicResource Ui.SettingsTitle}" Width="620" Height="680" MinWidth="490" MinHeight="460"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <TextBlock Text="{DynamicResource Ui.Settings}" FontSize="24" FontWeight="SemiBold" Margin="24,18,24,12"/>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="24,2,24,20" Spacing="16">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+          <TextBlock Text="{DynamicResource Ui.Appearance}" Classes="section-title" VerticalAlignment="Center"/>
+          <ComboBox x:Name="Appearance" Grid.Column="1" MinWidth="124" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource Ui.Appearance}">
+            <ComboBoxItem Content="System" Tag="system"/>
+            <ComboBoxItem Content="{DynamicResource Ui.Light}" Tag="light"/>
+            <ComboBoxItem Content="{DynamicResource Ui.Dark}" Tag="dark"/>
+          </ComboBox>
+          <TextBlock Grid.Row="1" Text="{DynamicResource Ui.UiLanguage}" VerticalAlignment="Center"/>
+          <ComboBox Grid.Row="1" Grid.Column="1" x:Name="UiLanguage" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource Ui.UiLanguage}">
+            <ComboBoxItem Content="{DynamicResource Ui.SystemLanguage}" Tag="auto"/>
+            <ComboBoxItem Content="Deutsch" Tag="de"/>
+            <ComboBoxItem Content="English" Tag="en"/>
+          </ComboBox>
+        </Grid>
+        <Separator/>
+        <StackPanel Spacing="8">
+          <TextBlock Text="{DynamicResource Ui.ReceptionStorage}" Classes="section-title"/>
+          <TextBlock Text="{DynamicResource Ui.StorageLocation}" FontWeight="SemiBold"/>
+          <TextBox x:Name="LocationBox" IsReadOnly="True" TextChanged="Storage_Changed"
+                   AutomationProperties.Name="{DynamicResource Ui.CacheLocation}"/>
+          <WrapPanel ItemSpacing="8" LineSpacing="6">
+            <Button Content="{DynamicResource Ui.ChooseFolder}" Click="Browse_Click"/>
+            <Button Content="{DynamicResource Ui.DefaultFolder}" Click="DefaultFolder_Click"/>
+          </WrapPanel>
+          <TextBlock Text="{DynamicResource Ui.MoveInboxInfo}"
+                     TextWrapping="Wrap" Classes="muted"/>
+          <Grid ColumnDefinitions="*,112" ColumnSpacing="10" Margin="0,6,0,0">
+            <TextBlock Text="{DynamicResource Ui.StorageLimit}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+            <TextBox x:Name="InboxMb" Grid.Column="1" TextChanged="Storage_Changed" AutomationProperties.Name="{DynamicResource Ui.StorageLimitName}"/>
+          </Grid>
+          <TextBlock Text="{DynamicResource Ui.QuotaInfo}"
+                     TextWrapping="Wrap" Classes="muted"/>
+          <Border Background="{DynamicResource InsetBackground}" Padding="12" CornerRadius="8">
+            <StackPanel Spacing="4">
+              <TextBlock x:Name="FreeSpaceLabel" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock x:Name="CapacityHint" TextWrapping="Wrap" Classes="muted"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <Separator/>
+        <StackPanel Spacing="8">
+          <TextBlock Text="{DynamicResource Ui.Speech}" Classes="section-title"/>
+          <CheckBox x:Name="SpeechEnabled" Content="{DynamicResource Ui.EnableSpeech}"/>
+          <WrapPanel ItemSpacing="10" LineSpacing="6">
+            <TextBlock Text="{DynamicResource Ui.SpeechLanguage}" VerticalAlignment="Center"/>
+            <ComboBox x:Name="SpeechLanguage" AutomationProperties.Name="{DynamicResource Ui.SpeechLanguage}">
+              <ComboBoxItem Content="{DynamicResource Ui.SystemLanguage}" Tag="auto"/>
+              <ComboBoxItem Content="{DynamicResource Ui.German}" Tag="de"/>
+              <ComboBoxItem Content="{DynamicResource Ui.English}" Tag="en"/>
+            </ComboBox>
+          </WrapPanel>
+          <TextBlock x:Name="SpeechInfo" TextWrapping="Wrap" Classes="muted"/>
+          <Button Content="{DynamicResource Ui.TestSpeech}" Click="TestSpeech_Click" HorizontalAlignment="Left"/>
+        </StackPanel>
       </StackPanel>
-      <TextBlock x:Name="SpeechInfo" TextWrapping="Wrap" Classes="muted" FontSize="12"/>
-      <Button Content="Ansage testen" Click="TestSpeech_Click" HorizontalAlignment="Left"/>
-      <TextBlock x:Name="ValidationError" TextWrapping="Wrap" Foreground="#A13E36"/>
-    </StackPanel></ScrollViewer>
-    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="9" Margin="0,18,0,0"><Button Content="Abbrechen" Click="Cancel_Click"/><Button Content="Speichern" Classes="primary" Click="Save_Click"/></StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="2" Padding="24,12" Background="{DynamicResource PanelBackground}"
+            BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <TextBlock x:Name="ValidationError" TextWrapping="Wrap" VerticalAlignment="Center"
+                   Foreground="{DynamicResource ErrorInk}" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Content="{DynamicResource Ui.Cancel}" IsCancel="True" Click="Cancel_Click"/>
+          <Button Content="{DynamicResource Ui.Save}" Classes="accent" IsDefault="True" Click="Save_Click"/>
+        </StackPanel>
+      </Grid>
+    </Border>
   </Grid>
 </Window>

@@ -1,25 +1,28 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using static PocketBridge.UiText;
 
 namespace PocketBridge;
 
 public partial class SettingsWindow : Window
 {
     private readonly InboxStore _store;
-    private readonly Func<AppLimits, string, bool, string, Task<string?>> _apply;
+    private readonly Func<AppLimits, string, bool, string, string, string, Task<string?>> _apply;
     private readonly ReceiptSpeaker _speaker;
     private readonly DispatcherTimer _diskRefresh = new() { Interval = TimeSpan.FromSeconds(5) };
     private bool _saving;
     public string? SaveNotice { get; private set; }
     private string SelectedSpeechLanguage => (SpeechLanguage.SelectedItem as ComboBoxItem)?.Tag as string ?? ReceiptSpeech.AutomaticLanguage;
-    public SettingsWindow(Window owner, InboxStore store, ReceiptSpeaker speaker, Func<AppLimits, string, bool, string, Task<string?>> apply)
+    public SettingsWindow(Window owner, InboxStore store, ReceiptSpeaker speaker,
+        Func<AppLimits, string, bool, string, string, string, Task<string?>> apply)
     {
         InitializeComponent(); Owner = owner; _store = store; _apply = apply; _speaker = speaker;
         LocationBox.Text = store.InboxDirectory; Populate(store.Settings.Current);
+        Appearance.SelectedItem = Appearance.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, store.Settings.Appearance));
+        UiLanguage.SelectedItem = UiLanguage.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, store.Settings.UiLanguage));
         SpeechEnabled.IsChecked = store.Settings.SpeechEnabled;
         SpeechLanguage.SelectedItem = SpeechLanguage.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, store.Settings.SpeechLanguage));
         SpeechInfo.Text = speaker.Describe(SelectedSpeechLanguage);
@@ -39,7 +42,7 @@ public partial class SettingsWindow : Window
     private void DefaultFolder_Click(object sender, RoutedEventArgs e) => LocationBox.Text = Path.Combine(_store.RootDirectory, "inbox");
     private void Browse_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFolderDialog { Title = "Übergeordneten Ordner für den Zwischenspeicher wählen", Multiselect = false };
+        var dialog = new OpenFolderDialog { Title = T("ChooseCacheParent"), Multiselect = false };
         if (dialog.ShowDialog(this) == true)
             LocationBox.Text = Path.Combine(dialog.FolderName, "PocketBridge-Eingang");
     }
@@ -49,35 +52,35 @@ public partial class SettingsWindow : Window
     }
     private void UpdateStorage()
     {
+        FreeSpaceLabel.ClearValue(TextBlock.ForegroundProperty);
         try
         {
             var disk = StorageCapacity.Read(LocationBox.Text);
             var used = _store.Items.Sum(item => item.Size);
             var relocating = !string.Equals(Path.TrimEndingDirectorySeparator(LocationBox.Text), _store.InboxDirectory, StringComparison.OrdinalIgnoreCase);
-            FreeSpaceLabel.Text = $"{StorageCapacity.Format(disk.AvailableBytes)} frei von {StorageCapacity.Format(disk.TotalBytes)}";
-            FreeSpaceLabel.Foreground = (Brush)FindResource("Ink");
-            CapacityHint.Text = $"Aktueller Eingang: {StorageCapacity.Format(used)} belegt.";
+            FreeSpaceLabel.Text = T("DiskFreeOf", StorageCapacity.Format(disk.AvailableBytes), StorageCapacity.Format(disk.TotalBytes));
+            CapacityHint.Text = T("CurrentInboxUsage", StorageCapacity.Format(used));
             if (int.TryParse(InboxMb.Text, out var mb) && mb > 0)
             {
                 var required = StorageCapacity.RequiredBytes(mb * 1048576L, used, relocating);
-                CapacityHint.Text += $" Für dieses Limit{(relocating ? " und die Übernahme" : "")} zusätzlich nötig: {StorageCapacity.Format(required)}.";
+                CapacityHint.Text += " " + T(relocating ? "ExtraForMigration" : "ExtraForLimit", StorageCapacity.Format(required));
                 if (required > disk.AvailableBytes)
                 {
-                    CapacityHint.Text += " Dafür reicht der freie Speicher aktuell nicht aus.";
-                    FreeSpaceLabel.Foreground = new SolidColorBrush(Color.FromRgb(161, 62, 54));
+                    CapacityHint.Text += " " + T("WindowsFreeWarning");
+                    FreeSpaceLabel.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush");
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            FreeSpaceLabel.Text = "Freier Speicher nicht verfügbar";
+            FreeSpaceLabel.Text = T("DiskFreeUnknown");
             CapacityHint.Text = ex.Message;
         }
     }
     private async void Save_Click(object sender, RoutedEventArgs e)
     {
         if (_saving) return;
-        static int Number(string text) => int.TryParse(text.Trim(), out var value) ? value : throw new ArgumentException("Bitte in allen Feldern ganze Zahlen ohne Tausendertrennzeichen eingeben.");
+        static int Number(string text) => int.TryParse(text.Trim(), out var value) ? value : throw new ArgumentException(T("WindowsNumberError"));
         try
         {
             var limits = new AppLimits
@@ -86,8 +89,10 @@ public partial class SettingsWindow : Window
             };
             limits.Validate();
             _saving = true; IsEnabled = false;
-            ValidationError.Text = "Einstellungen werden gespeichert …";
-            SaveNotice = await _apply(limits, LocationBox.Text, SpeechEnabled.IsChecked == true, SelectedSpeechLanguage);
+            ValidationError.Text = T("SavingSettings");
+            var appearance = (Appearance.SelectedItem as ComboBoxItem)?.Tag as string ?? AppSettings.SystemAppearance;
+            var uiLanguage = (UiLanguage.SelectedItem as ComboBoxItem)?.Tag as string ?? UiText.Automatic;
+            SaveNotice = await _apply(limits, LocationBox.Text, SpeechEnabled.IsChecked == true, SelectedSpeechLanguage, appearance, uiLanguage);
             _saving = false; IsEnabled = true;
             DialogResult = true;
         }

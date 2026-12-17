@@ -1,46 +1,91 @@
 <!doctype html>
 <html lang="de">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f7f8fc"><meta name="apple-mobile-web-app-capable" content="yes">
-  <title>PocketBridge · An deinen PC senden</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f8fc">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>PocketBridge · An den PC senden</title>
+  <script src="/app.js"></script>
+  <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <header><a href="/" class="brand" aria-label="PocketBridge"><span class="mark" aria-hidden="true">↗</span>PocketBridge</a><span class="local">LOKAL VERBUNDEN</span></header>
-  <main>
-    <div class="connection"><span id="dot"></span><span id="connection">Verbindung wird geprüft …</span></div>
-    <h1>An deinen<br><span>PC senden.</span></h1>
-    <p class="intro">Fotos, Links und Text. Direkt ins gleiche Netzwerk.</p>
-    <form id="send-form">
-      <div class="tabs" role="tablist" aria-label="Inhalt auswählen">
-        <button id="photo-tab" type="button" role="tab" aria-selected="true" aria-controls="photo-panel" tabindex="0">Fotos</button>
-        <button id="text-tab" type="button" role="tab" aria-selected="false" aria-controls="text-panel" tabindex="-1">Text &amp; Links</button>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand"><span class="mark" aria-hidden="true">⇄</span>PocketBridge</a>
+      <div class="display-options">
+        <label class="appearance"><span data-i18n="appearance">Darstellung</span>
+          <select id="appearance">
+            <option value="system">System</option>
+            <option value="light" data-i18n="light">Hell</option>
+            <option value="dark" data-i18n="dark">Dunkel</option>
+          </select>
+        </label>
+        <label class="appearance"><span data-i18n="language">Sprache</span>
+          <select id="ui-language">
+            <option value="auto" data-i18n="automatic">Automatisch</option>
+            <option value="de">Deutsch</option>
+            <option value="en">English</option>
+          </select>
+        </label>
       </div>
-      <section id="photo-panel" role="tabpanel" aria-labelledby="photo-tab">
+    </div>
+  </header>
+  <main>
+    <h1 data-i18n="heading">An den PC senden</h1>
+    <section class="connection" aria-label="Empfang" data-i18n-label="receiving" data-state="checking">
+      <div class="connection-details">
+        <p class="connection-status" role="status"><span class="connection-dot" aria-hidden="true"></span><span id="connection">Verbindung wird geprüft …</span></p>
+        <p id="limits-hint" hidden></p>
+        <p id="pairing-help" hidden></p>
+      </div>
+      <button id="retry-connection" class="secondary" type="button" data-i18n="retry" hidden>Erneut prüfen</button>
+    </section>
+    <form id="send-form" aria-label="Inhalte senden" data-i18n-label="sendContent">
+      <div class="tabs" role="tablist" aria-label="Inhalt auswählen" data-i18n-label="chooseContent">
+        <button id="photo-tab" type="button" role="tab" aria-selected="true" aria-controls="photo-panel" tabindex="0" data-i18n="photos">Fotos</button>
+        <button id="text-tab" type="button" role="tab" aria-selected="false" aria-controls="text-panel" tabindex="-1" data-i18n="textAndLinks">Text &amp; Links</button>
+      </div>
+      <section id="photo-panel" class="transfer-panel" role="tabpanel" aria-labelledby="photo-tab">
         <label class="picker" id="picker" for="files">
           <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="7" y="8" width="34" height="32" rx="7" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="18" r="3" fill="currentColor"/><path d="m8 33 11-10 8 7 6-5 8 8" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-          <strong>Fotos auswählen</strong><span>Aus deiner Mediathek oder aus Dateien</span>
-          <input id="files" type="file" accept="image/jpeg,image/png,image/heic,image/heif,image/webp,image/gif,image/bmp,image/tiff" multiple>
+          <span><strong id="picker-label">Fotos auswählen</strong><small data-i18n="photoSource">Aus Mediathek oder Dateien</small></span>
+          <input id="files" type="file" aria-labelledby="picker-label" accept="image/jpeg,image/png,image/heic,image/heif,image/webp,image/gif,image/bmp,image/tiff" multiple>
         </label>
         <div class="paste-area">
-          <label id="paste-label" for="paste-target">Bild aus der Zwischenablage</label>
-          <div id="paste-target" contenteditable="true" role="textbox" aria-labelledby="paste-label" aria-describedby="paste-hint" aria-multiline="false" spellcheck="false" autocapitalize="off" inputmode="none" data-placeholder="Hier lange drücken → Einfügen"></div>
-          <p id="paste-hint">Am Computer auch mit Strg+V oder ⌘V. Eingefügte Fotos erscheinen in der Vorschau.</p>
+          <span id="paste-label" data-i18n="clipboardImage">Bild aus der Zwischenablage</span>
+          <div id="paste-target" contenteditable="true" role="textbox" aria-labelledby="paste-label" aria-describedby="paste-hint" aria-multiline="false" spellcheck="false" autocapitalize="off" inputmode="none" data-placeholder="Lange drücken, dann „Einfügen“" data-i18n-paste="pastePlaceholder"></div>
+          <p id="paste-hint" data-i18n="pasteHint">Am Computer geht auch Strg+V oder ⌘V.</p>
         </div>
-        <div id="selection" hidden><div class="selection-head"><span id="selection-count"></span><button id="clear-files" class="link" type="button">Auswahl leeren</button></div><div id="previews"></div></div>
-        <p id="limits-hint" class="hint">Empfangslimits werden vom PC geladen …</p>
+        <div id="selection" hidden>
+          <div class="selection-head">
+            <div><strong id="selection-count"></strong><p id="selection-size"></p></div>
+            <button id="clear-files" class="secondary" type="button" data-i18n="clearSelection">Auswahl leeren</button>
+          </div>
+          <ul id="previews" aria-label="Ausgewählte Fotos" data-i18n-label="selectedPhotos"></ul>
+        </div>
       </section>
-      <section id="text-panel" role="tabpanel" aria-labelledby="text-tab" hidden>
-        <label class="sr-only" for="text">Text oder Link</label><textarea id="text" rows="7" placeholder="Was möchtest du am PC haben?"></textarea>
-        <div class="text-meta"><span>Text oder Link hier einfügen</span><span id="char-count">0 Zeichen</span></div>
+      <section id="text-panel" class="transfer-panel" role="tabpanel" aria-labelledby="text-tab" hidden>
+        <label for="text" data-i18n="textOrLink">Text oder Link</label>
+        <textarea id="text" rows="5" aria-describedby="char-count" placeholder="Hier schreiben oder einfügen" data-i18n-placeholder="textPlaceholder"></textarea>
+        <p id="char-count">0 Zeichen</p>
       </section>
-      <button type="submit" id="send" class="primary" disabled><span id="send-label">An PC senden</span><span aria-hidden="true">↗</span></button>
-      <div id="progress" hidden><progress max="100" value="0" aria-label="Übertragungsfortschritt"></progress><span id="progress-label">Wird gesendet …</span></div>
-      <div id="message" role="status" aria-live="polite" hidden></div>
+      <div class="transfer-actions">
+        <button type="submit" id="send" class="primary" aria-describedby="send-hint" disabled><span id="send-label">An PC senden</span><span aria-hidden="true">↗</span></button>
+        <p id="send-hint">Verbindung wird geprüft …</p>
+        <div id="progress" hidden>
+          <progress max="100" aria-label="Übertragungsfortschritt" data-i18n-label="progressLabel"></progress>
+          <span id="progress-label">Wird gesendet …</span>
+        </div>
+        <div id="message" role="status"></div>
+      </div>
     </form>
-    <aside id="pairing-help" hidden>Öffne PocketBridge am PC und scanne den QR-Code mit deiner iPhone-Kamera. Damit wird dieses Gerät verbunden.</aside>
-    <details><summary>So funktioniert’s</summary><p>PocketBridge muss am PC geöffnet sein. iPhone und PC müssen sich im selben Netzwerk befinden. Die Daten bleiben auf deinem PC, bis du sie dort löschst.</p><p>Für den schnellen Zugriff: In Safari auf „Teilen“ → „Zum Home-Bildschirm“. Zum Senden direkt aus anderen Apps findest du die Kurzbefehl-Anleitung in der Desktop-App.</p><p>Falls keine Verbindung möglich ist: Firewall am Empfangsgerät, Gast-WLAN und Netzwerkisolation prüfen. Diese lokale HTTP-Verbindung ist unverschlüsselt; nutze ein vertrauenswürdiges Netzwerk.</p></details>
+    <details>
+      <summary data-i18n="connectionHelp">Hilfe zur Verbindung</summary>
+      <p data-i18n="helpPair">Öffne PocketBridge am PC und scanne den QR-Code mit der iPhone-Kamera. Beide Geräte müssen im selben WLAN oder lokalen Netzwerk sein.</p>
+      <p data-i18n="helpShortcut">Für den schnellen Zugriff wähle in Safari „Teilen“ und „Zum Home-Bildschirm“. Die Anleitung zum Senden aus anderen Apps findest du in der Desktop-App.</p>
+      <p data-i18n="helpNetwork">Die Übertragung bleibt im lokalen Netzwerk. Nutze ein vertrauenswürdiges Netz, da die Verbindung per HTTP unverschlüsselt ist.</p>
+    </details>
   </main>
-  <footer><span>IPHONE → PC</span><span>Ohne Cloud. Ohne Umweg.</span></footer>
 </body>
 </html>

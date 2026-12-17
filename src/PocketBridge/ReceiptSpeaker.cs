@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using static PocketBridge.UiText;
 
 namespace PocketBridge;
 
@@ -16,8 +17,8 @@ public sealed class ReceiptSpeaker(Action<string> reportError) : IDisposable
     {
         var selection = SelectVoice(language);
         if (selection == null) return UnavailableMessage(language);
-        var prefix = language == ReceiptSpeech.AutomaticLanguage ? "Automatisch: " : "";
-        return $"{prefix}{ReceiptSpeech.LanguageName(selection.Language)} · {selection.Name}";
+        var voice = $"{UiText.LanguageName(selection.Language)} · {selection.Name}";
+        return language == ReceiptSpeech.AutomaticLanguage ? T("SpeechAutomatic", voice) : voice;
     }
 
     private SpeechSelection? SelectVoice(string language) => EnsureVoices()
@@ -26,8 +27,8 @@ public sealed class ReceiptSpeaker(Action<string> reportError) : IDisposable
         : null;
 
     private static string UnavailableMessage(string language) => language == ReceiptSpeech.AutomaticLanguage
-        ? "Keine passende Windows-Stimme verfügbar. Deutsch oder Englisch in Windows installieren."
-        : $"Keine Windows-Stimme für {ReceiptSpeech.LanguageName(language)} verfügbar. Passende Stimme in Windows installieren.";
+        ? T("NoWindowsVoice")
+        : T("MissingWindowsVoice", UiText.LanguageName(language));
 
     private static void Release(object? resource)
     {
@@ -41,7 +42,7 @@ public sealed class ReceiptSpeaker(Action<string> reportError) : IDisposable
         object? voiceObject = null;
         try
         {
-            var type = Type.GetTypeFromProgID("SAPI.SpVoice") ?? throw new NotSupportedException("Windows-Sprachausgabe fehlt.");
+            var type = Type.GetTypeFromProgID("SAPI.SpVoice") ?? throw new NotSupportedException(T("SapiMissing"));
             voiceObject = Activator.CreateInstance(type)!;
             dynamic voice = voiceObject;
             tokensObject = voice.GetVoices();
@@ -71,7 +72,7 @@ public sealed class ReceiptSpeaker(Action<string> reportError) : IDisposable
         catch (Exception ex) when (ex is COMException or NotSupportedException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
             _unavailable = true;
-            reportError("Sprachausgabe nicht verfügbar: " + ex.Message);
+            reportError(T("SpeechUnavailable", ex.Message));
             return false;
         }
         finally { Release(tokensObject); Release(voiceObject); }
@@ -94,7 +95,7 @@ public sealed class ReceiptSpeaker(Action<string> reportError) : IDisposable
             // Async + literal text; a preview replaces pending announcements.
             voice.Speak(ReceiptSpeech.Text(receipt, selection.Language), 1 | 16 | (preview ? 2 : 0));
         }
-        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { reportError("Sprachausgabe fehlgeschlagen: " + ex.Message); }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { reportError(T("SpeechFailed", ex.Message)); }
     }
     public void Stop()
     {

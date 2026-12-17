@@ -10,19 +10,23 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
   const channel = process.env.PLAYWRIGHT_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
   const browser = await chromium.launch({ channel, headless: true });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce', colorScheme: 'dark', locale: 'de-DE' });
     const errors = [], uploads = [];
     let rejectUpload = false;
+    let uploadLanguage;
+    let paused = false;
     let limits = { maxInboxMb: 512, maxInboxBytes: 512 * 1048576 };
     let remainingBytes = limits.maxInboxBytes;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('http://192.0.2.1:47831/**', async route => {
       const request = route.request();
       const pathname = new URL(request.url()).pathname;
-      if (pathname === '/api/status') return route.fulfill({ json: { name: 'Test-PC', paused: false, limits, remainingBytes } });
+      if (pathname === '/api/status') return route.fulfill({ json: { name: 'Test-PC', paused, limits, remainingBytes } });
       if (pathname === '/api/receive') {
+        uploadLanguage = request.headers()['accept-language'];
         const form = await new Request(request.url(), { method: 'POST', headers: request.headers(), body: request.postDataBuffer() }).formData();
         uploads.push(form);
+        if (rejectUpload) paused = true;
         return route.fulfill({ status: rejectUpload ? 503 : 200, json: rejectUpload ? { error: 'Empfang pausiert' } : { received: Array.from(form.keys()).length } });
       }
       const file = pathname === '/' ? 'index.html' : pathname.slice(1);
@@ -32,6 +36,23 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     await page.goto('http://192.0.2.1:47831/#' + 'a'.repeat(48));
     await page.waitForFunction(() => document.querySelector('#connection').textContent.startsWith('Verbunden mit'));
     assert.equal(await page.evaluate(() => isSecureContext), false, 'Test uses ordinary HTTP');
+    const appearance = page.getByLabel('Darstellung');
+    const colorScheme = () => page.locator('html').evaluate(node => getComputedStyle(node).colorScheme);
+    assert.equal(await appearance.inputValue(), 'system');
+    assert.equal(await colorScheme(), 'dark', 'System uses the browser preference');
+    await appearance.selectOption('light');
+    assert.equal(await colorScheme(), 'light', 'Light overrides the system preference');
+    await appearance.selectOption('dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#connection').textContent.startsWith('Verbunden mit'));
+    assert.equal(await appearance.inputValue(), 'dark');
+    assert.equal(await colorScheme(), 'dark', 'Dark persists after reload and overrides the system preference');
+    await appearance.selectOption('system');
+    assert.equal(await colorScheme(), 'light', 'System restores the browser preference');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
+    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#151a24');
     const paste = async (imageCount = 1, text = '') => page.evaluate(({ bytes, imageCount, text }) => {
       const clipboard = new DataTransfer();
       for (let i = 0; i < imageCount; i++) clipboard.items.add(new File([new Uint8Array(bytes)], 'image.png', { type: 'image/png' }));
@@ -49,6 +70,11 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     assert.match(received.name, /^Eingefuegtes-Foto-.*\.png$/);
     assert.equal(await page.locator('#selection').isHidden(), true, 'Success clears selection');
     await page.locator('#files').setInputFiles({ name: 'picked.png', mimeType: 'image/png', buffer: png });
+    await page.locator('#files').setInputFiles({ name: 'second.png', mimeType: 'image/png', buffer: png });
+    await page.getByText('2 Fotos ausgewählt', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Foto 1 entfernen: picked.png' }).click();
+    await page.getByText('1 Foto ausgewählt', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Foto 1 entfernen: second.png');
     await paste(2);
     await page.getByText('3 Fotos ausgewählt', { exact: true }).waitFor();
     rejectUpload = true;
@@ -56,6 +82,12 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     await page.getByRole('status').filter({ hasText: 'Empfang pausiert' }).waitFor();
     assert.equal(await page.locator('#selection-count').textContent(), '3 Fotos ausgewählt', 'Failed send retains images');
     await page.waitForFunction(() => document.querySelector('#paste-target').contentEditable === 'true');
+    await page.getByText('Empfang am PC pausiert', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'An PC senden' }).isDisabled(), true);
+    paused = false;
+    await page.getByRole('button', { name: 'Erneut prüfen' }).click();
+    await page.waitForFunction(() => document.querySelector('#connection').textContent.startsWith('Verbunden mit'));
+    assert.equal(await page.locator('#selection-count').textContent(), '3 Fotos ausgewählt', 'Reconnecting retains the selection');
     await page.getByRole('button', { name: 'Auswahl leeren' }).click();
     await paste(0, '<img src="https://example.com/tracker.png" onerror="alert(1)">');
     await page.getByRole('status').filter({ hasText: 'Kein Bild in der Zwischenablage' }).waitFor();
@@ -65,7 +97,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     assert.equal(await page.locator('#previews img').count(), 21, 'Photo count is not artificially limited');
     await page.getByRole('button', { name: 'Auswahl leeren' }).click();
     rejectUpload = false;
-    await page.getByRole('tab', { name: 'Text & Links' }).click();
+    await page.getByRole('tab', { name: 'Fotos' }).press('End');
+    assert.equal(await page.getByRole('tab', { name: 'Text & Links' }).getAttribute('aria-selected'), 'true');
     await page.locator('#text').fill('Text bleibt erhalten 👋');
     await page.getByRole('button', { name: 'An PC senden' }).click();
     await page.getByRole('status').filter({ hasText: 'Am PC angekommen' }).waitFor();
@@ -91,8 +124,27 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     await paste(21);
     await page.getByText('21 Fotos ausgewählt', { exact: true }).waitFor();
     assert.equal(await page.locator('#previews img').count(), 21, 'Raised limit shows every image preview');
+    await page.setViewportSize({ width: 320, height: 640 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Mobile layout fits');
+    const uiLanguage = page.locator('#ui-language');
+    await uiLanguage.selectOption('en');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'English UI fits the narrow viewport');
+    await page.getByText('21 photos selected', { exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Text & links', exact: true }).click();
+    await page.getByLabel('Text or link', { exact: true }).fill('This draft stays when the language changes.');
+    await uiLanguage.selectOption('de');
+    assert.equal(await page.getByLabel('Text oder Link', { exact: true }).inputValue(), 'This draft stays when the language changes.');
+    await uiLanguage.selectOption('en');
+    await page.getByRole('button', { name: 'Send to PC' }).click();
+    await page.getByRole('status').filter({ hasText: 'Received on the PC.' }).waitFor();
+    assert.equal(uploadLanguage, 'en', 'Receiver gets the selected UI language');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Send to your PC' }).waitFor();
+    assert.equal(await uiLanguage.inputValue(), 'en', 'Selected UI language survives reload');
+    await uiLanguage.selectOption('auto');
+    await page.getByRole('heading', { name: 'An den PC senden' }).waitFor();
     assert.deepEqual(errors, [], 'No JavaScript errors');
-    console.log('PASS: HTTP paste, preview, explicit send, image bytes, mixed selection, retry, clear, HTML rejection, reception quota, UTF-8 text and mobile layout.');
+    console.log('PASS: appearance, interface languages and persistence, keyboard tabs, HTTP paste, photo selection, single-photo removal, explicit send, image bytes, pause and retry, shared quota and mobile layout.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

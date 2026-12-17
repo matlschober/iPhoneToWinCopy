@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -38,6 +39,7 @@ internal static class UiChecks
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         // Show windows under a dispatcher without App.OnStartup's production single-instance mutex.
         var store = new InboxStore(root);
+        store.Settings.Save(store.Settings.Current, uiLanguage: "de");
         static void Seed(InboxStore target)
         {
             using var data = new MemoryStream(Encoding.UTF8.GetBytes("UI fixture"));
@@ -65,6 +67,68 @@ internal static class UiChecks
             timer.Tick += (_, _) => { if (finished() || DateTime.UtcNow > end) frame.Continue = false; };
             timer.Start(); Dispatcher.PushFrame(frame); timer.Stop();
             if (!finished()) throw new Exception("UI condition timed out.");
+        }
+        static IEnumerable<TextBlock> RenderedText(DependencyObject parent)
+        {
+            for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, index);
+                if (child is TextBlock { IsVisible: true } text) yield return text;
+                foreach (var nested in RenderedText(child)) yield return nested;
+            }
+        }
+        static Color Paint(Brush? brush, Color background)
+        {
+            if (brush == null) return background;
+            if (brush is not SolidColorBrush solid) throw new Exception("Expected a solid brush for dropdown contrast.");
+            var alpha = solid.Color.A / 255.0 * solid.Opacity;
+            byte Blend(byte foreground, byte behind) => (byte)Math.Round(foreground * alpha + behind * (1 - alpha));
+            return Color.FromRgb(Blend(solid.Color.R, background.R), Blend(solid.Color.G, background.G), Blend(solid.Color.B, background.B));
+        }
+        static double Contrast(Color left, Color right)
+        {
+            static double Linear(byte channel)
+            {
+                var value = channel / 255.0;
+                return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+            }
+            static double Luminance(Color color) => 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+            var a = Luminance(left);
+            var b = Luminance(right);
+            return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+        }
+        static void CheckDropdown(ComboBox picker, Window owner, string theme)
+        {
+            picker.ApplyTemplate();
+            var windowSurface = Paint(owner.Background, Colors.White);
+            var popup = (Popup)picker.Template.FindName("PART_Popup", picker);
+            picker.IsDropDownOpen = true;
+            try
+            {
+                Pump(() => popup.IsOpen && popup.Child is FrameworkElement { ActualHeight: > 0 }
+                    && picker.ItemContainerGenerator.ContainerFromIndex(0) is ComboBoxItem);
+                var dropDown = (Border)picker.Template.FindName("DropDownBorder", picker);
+                var popupSurface = Paint(dropDown.Background, windowSurface);
+                for (var index = 0; index < picker.Items.Count; index++)
+                {
+                    var item = (ComboBoxItem)picker.ItemContainerGenerator.ContainerFromIndex(index);
+                    item.ApplyTemplate();
+                    var row = item.Template.FindName("ContentBorder", item) as Border;
+                    var background = Paint(row?.Background ?? item.Background, popupSurface);
+                    var text = RenderedText(item).Single(block => block.Text == (string)item.Content);
+                    var ratio = Contrast(Paint(text.Foreground, background), background);
+                    Check(ratio >= 4.5, $"{theme} {picker.Name} open option {index + 1} contrast ({ratio:F1}:1)");
+                }
+            }
+            finally { picker.IsDropDownOpen = false; }
+
+            picker.Focus();
+            var face = picker.Template.FindName("ContentBorder", picker) as Border
+                ?? throw new Exception($"{theme} {picker.Name} did not use the Fluent dropdown template.");
+            var closedSurface = Paint(face.Background, windowSurface);
+            var selection = RenderedText(picker).Single(block => block.Text == (string)picker.SelectionBoxItem);
+            var closedRatio = Contrast(Paint(selection.Foreground, closedSurface), closedSurface);
+            Check(closedRatio >= 4.5, $"{theme} {picker.Name} closed contrast ({closedRatio:F1}:1)");
         }
         void ChooseCleanup(string label)
         {
@@ -117,8 +181,18 @@ internal static class UiChecks
         Check(countLabel.Text == "1/2", "Search count shows filtered / total entries");
         search.Text = "No matches";
         Check(countLabel.Text == "0/2", "Search count includes zero matches");
-        store.Delete(other); search.Clear();
-        Check(countLabel.Text == "1", "Clearing search restores total-only counter");
+        InboxItem incoming;
+        using (var data = new MemoryStream(Encoding.UTF8.GetBytes("Incoming")))
+            incoming = store.AddAsync("Incoming", "text", "text/plain", data, data.Length, default).GetAwaiter().GetResult();
+        Pump(() => countLabel.Text == "0/3");
+        Check(search.Text == "No matches", "Incoming items keep the active search");
+        ((Button)window.FindName("ClearSearchButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(countLabel.Text == "3" && search.Text.Length == 0, "Clearing search restores the total counter");
+        store.Delete(other);
+        store.Delete(incoming);
+        search.Text = "UI fixture";
+        search.Clear();
+        Check(((TextBlock)window.FindName("StorageUsageLabel")).Text.Contains("von 512 MB belegt"), "Inbox shows the shared storage usage");
 
         InboxItem photo;
         using (var data = new MemoryStream())
@@ -151,6 +225,8 @@ internal static class UiChecks
         Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
         {
             var settings = app.Windows.OfType<SettingsWindow>().Single();
+            var appearancePicker = (ComboBox)settings.FindName("Appearance");
+            Check(((ComboBoxItem)appearancePicker.SelectedItem).Tag as string == AppSettings.SystemAppearance, "Settings start with the system appearance selected");
             var languagePicker = (ComboBox)settings.FindName("SpeechLanguage");
             Check(((ComboBoxItem)languagePicker.SelectedItem).Tag as string == ReceiptSpeech.AutomaticLanguage, "Settings start with the system language selected");
             Check(((TextBlock)settings.FindName("SpeechInfo")).Text.Contains("Automatisch:"), "Installed Windows voice is recognized without speaking");
@@ -165,6 +241,7 @@ internal static class UiChecks
             Check(settings.IsVisible && ((TextBlock)settings.FindName("ValidationError")).Text.Length > 0, "Settings show invalid input without saving");
             ((TextBox)settings.FindName("InboxMb")).Text = "512";
             ((CheckBox)settings.FindName("SpeechEnabled")).IsChecked = false;
+            appearancePicker.SelectedItem = appearancePicker.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "dark"));
             languagePicker.SelectedItem = languagePicker.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "en"));
             Check(((TextBlock)settings.FindName("SpeechInfo")).Text.Contains("Englisch"), "Changing the selection updates the preview language information");
             Click(settings, "Speichern");
@@ -172,10 +249,20 @@ internal static class UiChecks
         ((Button)window.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var savedSettings = new AppSettings(root);
         Check(!savedSettings.SpeechEnabled && savedSettings.SpeechLanguage == "en", "Settings dialog persists the speech switch and manual language");
+        Check(savedSettings.Appearance == "dark", "Settings dialog persists dark appearance");
+        if (!SystemParameters.HighContrast)
+            Check(window.Background is SolidColorBrush { Color.R: < 96 }, "Saving dark appearance updates the running window");
+        CheckDropdown((ComboBox)window.FindName("AddressBox"), window, "Dark");
         Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
         {
             var settings = app.Windows.OfType<SettingsWindow>().Single();
+            var appearancePicker = (ComboBox)settings.FindName("Appearance");
+            CheckDropdown(appearancePicker, settings, "Dark");
+            CheckDropdown((ComboBox)settings.FindName("UiLanguage"), settings, "Dark");
+            Check(((ComboBoxItem)appearancePicker.SelectedItem).Tag as string == "dark", "Reopening settings restores the saved appearance");
+            appearancePicker.SelectedItem = appearancePicker.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "light"));
             var languagePicker = (ComboBox)settings.FindName("SpeechLanguage");
+            CheckDropdown(languagePicker, settings, "Dark");
             Check(((ComboBoxItem)languagePicker.SelectedItem).Tag as string == "en", "Reopening settings restores the saved language");
             languagePicker.SelectedItem = languagePicker.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "de"));
             // Cancel without invoking the save handler.
@@ -183,15 +270,30 @@ internal static class UiChecks
         }));
         ((Button)window.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(store.Settings.SpeechLanguage == "en", "Closing settings without saving keeps the previous language");
+        Check(store.Settings.Appearance == "dark", "Closing settings without saving keeps the previous appearance");
         var movedDirectory = Path.Combine(root, "ui-relocated-cache");
         Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
         {
             var settings = app.Windows.OfType<SettingsWindow>().Single();
+            var appearancePicker = (ComboBox)settings.FindName("Appearance");
+            appearancePicker.SelectedItem = appearancePicker.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "light"));
             ((TextBox)settings.FindName("LocationBox")).Text = movedDirectory;
             Click(settings, "Speichern");
         }));
         ((Button)window.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(store.InboxDirectory == movedDirectory && new InboxStore(root).Items.Length == 1, "Settings dialog migrates the cache and preserves entries");
+        Check(store.Settings.Appearance == "light", "Settings dialog also saves light appearance");
+        if (!SystemParameters.HighContrast)
+            Check(window.Background is SolidColorBrush { Color.R: > 200 }, "Saving light appearance updates the running window");
+        CheckDropdown((ComboBox)window.FindName("AddressBox"), window, "Light");
+        Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+        {
+            var settings = app.Windows.OfType<SettingsWindow>().Single();
+            CheckDropdown((ComboBox)settings.FindName("Appearance"), settings, "Light");
+            CheckDropdown((ComboBox)settings.FindName("SpeechLanguage"), settings, "Light");
+            settings.Close();
+        }));
+        Click(window, "Einstellungen");
 
         ChooseCleanup("Abbrechen"); window.Close();
         Check(window.IsVisible && window.IsEnabled, "Cancel exit leaves app open");
@@ -212,10 +314,43 @@ internal static class UiChecks
         Pump(() => ((TextBlock)restarted.FindName("CountLabel")).Text == "1");
         ChooseCleanup("Einträge löschen"); restarted.Close(); Pump(() => !restarted.IsVisible);
         Check(new InboxStore(root).Items.Length == 0 && !new AppSettings(root).SpeechEnabled, "Exit Delete clears records and preserves settings");
-        var empty = new MainWindow(new InboxStore(root), port);
+        var emptyStore = new InboxStore(root);
+        emptyStore.Settings.Save(emptyStore.Settings.Current, speechLanguage: "de");
+        var empty = new MainWindow(emptyStore, port);
         empty.Show(); Pump(() => Ready(empty));
+        Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+        {
+            var settings = app.Windows.OfType<SettingsWindow>().Single();
+            var picker = (ComboBox)settings.FindName("UiLanguage");
+            CheckDropdown(picker, settings, "Light");
+            picker.SelectedItem = picker.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "en"));
+            Click(settings, "Speichern");
+        }));
+        Click(empty, "Einstellungen");
+        Check(((Button)empty.FindName("SettingsButton")).Content as string == "Settings" &&
+            ((TextBlock)empty.FindName("StatusLabel")).Text == "Ready to receive", "Switching UI language translates the running window");
+        var savedLanguage = new AppSettings(root);
+        Check(savedLanguage.UiLanguage == "en" && savedLanguage.SpeechLanguage == "de" && !savedLanguage.SpeechEnabled,
+            "UI language is saved independently from speech settings");
+        Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+        {
+            var settings = app.Windows.OfType<SettingsWindow>().Single();
+            var picker = (ComboBox)settings.FindName("UiLanguage");
+            Check(settings.Title == "Settings · PocketBridge" && ((ComboBoxItem)picker.SelectedItem).Tag as string == "en",
+                "English settings restore the selected interface language");
+            CheckDropdown(picker, settings, "English");
+            Check(Buttons(settings).Any(button => Equals(button.Content, "Cancel")), "Settings cancellation is translated");
+            settings.Close();
+        }));
+        Click(empty, "Settings");
         empty.Close(); Pump(() => !empty.IsVisible);
         Check(!app.Windows.OfType<CleanupDialog>().Any(), "Empty inbox starts and exits without cleanup prompts");
+        var english = new MainWindow(new InboxStore(root), port);
+        english.Show();
+        Pump(() => ((TextBlock)english.FindName("StatusLabel")).Text == "Ready to receive");
+        Check(((Button)english.FindName("SettingsButton")).Content as string == "Settings", "Desktop starts in the saved UI language");
+        english.Close();
+        Pump(() => !english.IsVisible);
         app.Shutdown();
     }
 }

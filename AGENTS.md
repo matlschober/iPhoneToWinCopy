@@ -23,6 +23,7 @@ Read `docs/LINUX_MINT_HANDOFF.md` before Linux work. Final Linux acceptance take
 
 ## Data safety and validation
 
+- For UI changes, open the affected dropdowns, menus, and dialogs in both light and dark mode. Check actual text and surface contrast, including selected rows and keyboard focus. Verify the Windows publish used by the desktop shortcut when delivering a Windows UI update.
 - Use `--data-dir /tmp/pocketbridge-qa --port 47835` for desktop QA. Never delete the user's real inbox or answer a real cleanup dialog with Delete on their behalf.
 - Do not install system packages or alter firewall rules automatically. Setup scripts deliberately use a project-local SDK; document requested OS dependencies.
 - On Linux honor XDG data paths and case-sensitive paths. Native clipboard and file pickers must be tested in the actual Cinnamon session.

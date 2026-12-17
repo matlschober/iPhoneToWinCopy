@@ -1,10 +1,80 @@
-<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PocketBridge.Desktop.App" RequestedThemeVariant="Light">
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PocketBridge.Desktop.App">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="WindowBackground">#F8F9FC</SolidColorBrush>
+          <SolidColorBrush x:Key="PanelBackground">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="InsetBackground">#F0F3FA</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBackground">#EEF2F8</SolidColorBrush>
+          <SolidColorBrush x:Key="PanelBorder">#E5E9F2</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#182237</SolidColorBrush>
+          <SolidColorBrush x:Key="MutedInk">#526179</SolidColorBrush>
+          <SolidColorBrush x:Key="ErrorInk">#963C36</SolidColorBrush>
+          <SolidColorBrush x:Key="ReadyInk">#12643D</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundFocused">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#526179</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver">#526179</SolidColorBrush>
+          <SolidColorBrush x:Key="SystemControlHighlightListAccentLowBrush">#EDF2FF</SolidColorBrush>
+          <SolidColorBrush x:Key="SystemControlHighlightListAccentMediumBrush">#E3EAFF</SolidColorBrush>
+          <SolidColorBrush x:Key="SystemControlHighlightListAccentHighBrush">#D9E3FF</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="WindowBackground">#151A24</SolidColorBrush>
+          <SolidColorBrush x:Key="PanelBackground">#1C2330</SolidColorBrush>
+          <SolidColorBrush x:Key="InsetBackground">#19202D</SolidColorBrush>
+          <SolidColorBrush x:Key="ButtonBackground">#2B3547</SolidColorBrush>
+          <SolidColorBrush x:Key="PanelBorder">#354157</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#EDF1F8</SolidColorBrush>
+          <SolidColorBrush x:Key="MutedInk">#AAB6CA</SolidColorBrush>
+          <SolidColorBrush x:Key="ErrorInk">#FFACA4</SolidColorBrush>
+          <SolidColorBrush x:Key="ReadyInk">#91DBB2</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundFocused">#151A24</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#AAB6CA</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver">#AAB6CA</SolidColorBrush>
+          <SolidColorBrush x:Key="SystemControlHighlightListAccentLowBrush">#293854</SolidColorBrush>
+          <SolidColorBrush x:Key="SystemControlHighlightListAccentMediumBrush">#303F5E</SolidColorBrush>
+          <SolidColorBrush x:Key="SystemControlHighlightListAccentHighBrush">#354665</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected">#293854</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#303F5E</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed">#354665</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <Color x:Key="BrandColor">#315EFB</Color>
+      <SolidColorBrush x:Key="BrandBlue" Color="{StaticResource BrandColor}"/>
+      <SolidColorBrush x:Key="AccentButtonBackground" Color="{StaticResource BrandColor}"/>
+      <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver">#244BCE</SolidColorBrush>
+      <SolidColorBrush x:Key="AccentButtonBackgroundPressed">#2345B9</SolidColorBrush>
+      <SolidColorBrush x:Key="AccentButtonForeground">White</SolidColorBrush>
+      <SolidColorBrush x:Key="AccentButtonForegroundPointerOver">White</SolidColorBrush>
+      <SolidColorBrush x:Key="AccentButtonForegroundPressed">White</SolidColorBrush>
+    </ResourceDictionary>
+  </Application.Resources>
   <Application.Styles>
-    <FluentTheme><FluentTheme.Palettes><ColorPaletteResources x:Key="Light" Accent="#315EFB"/></FluentTheme.Palettes></FluentTheme>
-    <Style Selector="Window"><Setter Property="FontFamily" Value="Inter, sans-serif"/><Setter Property="Background" Value="#F8F9FC"/><Setter Property="Foreground" Value="#182237"/></Style>
-    <Style Selector="Button"><Setter Property="Padding" Value="15,10"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Background" Value="#EEF2F8"/><Setter Property="BorderThickness" Value="0"/></Style>
-    <Style Selector="ListBoxItem"><Setter Property="CornerRadius" Value="8"/><Setter Property="Margin" Value="0,0,0,5"/></Style>
-    <Style Selector="Button.primary"><Setter Property="Background" Value="#315EFB"/><Setter Property="Foreground" Value="White"/></Style>
-    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="#737E90"/></Style>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#315EFB"/>
+        <ColorPaletteResources x:Key="Dark" Accent="#8FA8FF"/>
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <Style Selector="Window"><Setter Property="FontFamily" Value="Inter, sans-serif"/><Setter Property="Background" Value="{DynamicResource WindowBackground}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>
+    <Style Selector="Button">
+      <Setter Property="Padding" Value="12,8"/>
+      <Setter Property="MinHeight" Value="34"/>
+      <Setter Property="CornerRadius" Value="8"/>
+    </Style>
+    <Style Selector="Button:not(.accent):not(.danger)">
+      <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
+    </Style>
+    <Style Selector="Button.danger"><Setter Property="Foreground" Value="{DynamicResource ErrorInk}"/></Style>
+    <Style Selector="ListBoxItem"><Setter Property="CornerRadius" Value="8"/><Setter Property="Margin" Value="0,0,0,4"/></Style>
+    <Style Selector="TextBlock.section-title"><Setter Property="FontSize" Value="20"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource MutedInk}"/></Style>
+    <Style Selector="TextBox.search /template/ TextBlock#PART_Watermark">
+      <Setter Property="Foreground" Value="{DynamicResource MutedInk}"/>
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="Ellipse.receiver"><Setter Property="Fill" Value="{DynamicResource MutedInk}"/></Style>
+    <Style Selector="Ellipse.receiver.ready"><Setter Property="Fill" Value="{DynamicResource ReadyInk}"/></Style>
   </Application.Styles>
 </Application>

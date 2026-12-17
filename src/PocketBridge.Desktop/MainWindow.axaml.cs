@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -7,6 +8,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using QRCoder;
 using SkiaSharp;
+using static PocketBridge.UiText;
 
 namespace PocketBridge.Desktop;
 
@@ -20,20 +22,27 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, int> _imageRotations = [];
     private Bitmap? _preview, _qr, _clipboardImage;
     private bool _ready, _closing, _closed;
+    private string _status = "Starting";
     private string BaseUrl => $"http://{AddressBox.SelectedItem ?? "127.0.0.1"}:{_port}";
     private string PairingUrl => BaseUrl + "/#" + _server.Key;
     private InboxItem? Selected => InboxList.SelectedItem as InboxItem;
     public MainWindow() : this(null, ReceiverServer.Port) { }
     public MainWindow(string? dataDirectory, int port = ReceiverServer.Port)
     {
-        InitializeComponent();
         var root = Path.GetFullPath(dataDirectory ?? AppPaths.DefaultRoot);
         AppPaths.CreateDataDirectory(root);
         _instanceLock = new FileStream(Path.Combine(root, "desktop.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         _store = new InboxStore(root); _port = port;
+        App.ApplyUiLanguage(_store.Settings.UiLanguage);
+        App.ApplyAppearance(_store.Settings.Appearance);
+        InitializeComponent();
         _server = new ReceiverServer(_store, port);
         _speaker = new LinuxSpeaker(message => Dispatcher.UIThread.Post(() => Notify(message)));
-        _store.Received += item => Dispatcher.UIThread.Post(() => { SearchBox.Text = ""; Refresh(item.Id); Notify("Empfangen: " + item.Name); });
+        _store.Received += item => Dispatcher.UIThread.Post(() =>
+        {
+            Refresh(string.IsNullOrEmpty(SearchBox.Text) ? item.Id : null);
+            Notify(T("Received", item.Name));
+        });
         _server.TransferReceived += receipt => Dispatcher.UIThread.Post(() =>
         {
             if (!_closing && _store.Settings.SpeechEnabled) _speaker.Announce(receipt, _store.Settings.SpeechLanguage);
@@ -41,16 +50,20 @@ public partial class MainWindow : Window
         var addresses = ReceiverServer.Addresses();
         AddressBox.ItemsSource = addresses.Length > 0 ? addresses : ["127.0.0.1"];
         AddressBox.SelectedIndex = 0;
+        AddHandler(KeyDownEvent, HandleKeys, RoutingStrategies.Tunnel);
         _ready = true; UpdateQr(); Refresh();
         Opened += async (_, _) =>
         {
             try
             {
                 await Dialogs.Cleanup(this, _store, false); Refresh();
-                await _server.StartAsync(); StatusLabel.Text = "Empfang bereit"; PauseButton.IsEnabled = true;
+                await _server.StartAsync();
+                SetReceiverStatus("Ready");
+                StatusDot.Classes.Set("ready", true);
+                PauseButton.IsEnabled = true;
                 if (_store.Settings.LoadWarning is { } warning) Notify(warning);
             }
-            catch (Exception ex) { StatusLabel.Text = "Start fehlgeschlagen"; Notify(ex.Message); }
+            catch (Exception ex) { SetReceiverStatus("StartupFailed"); Notify(T("ReceiverFailed", ex.Message)); }
         };
         Closing += ClosingAsync;
     }
@@ -62,10 +75,34 @@ public partial class MainWindow : Window
         var visible = all.Where(item => item.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToArray();
         InboxList.ItemsSource = visible;
         CountLabel.Text = query.Length == 0 ? all.Length.ToString() : $"{visible.Length}/{all.Length}";
+        ClearSearchButton.IsVisible = query.Length != 0;
+        InboxEmpty.IsVisible = visible.Length == 0;
+        InboxEmptyTitle.Text = all.Length == 0 ? T("InboxEmpty") : T("NoResults");
+        InboxEmptyHint.Text = all.Length == 0 ? T("InboxEmptyHint") : T("NoResultsHint");
+        StorageUsageLabel.Text = StorageCapacity.Usage(_store.UsedBytes, _store.Settings.Current.MaxInboxBytes);
         InboxList.SelectedItem = visible.FirstOrDefault(item => item.Id == id) ?? visible.FirstOrDefault();
         if (visible.Length == 0) ShowItem();
     }
     private void Search_Changed(object? sender, TextChangedEventArgs e) { if (_ready) Refresh(); }
+    private void ClearSearch_Click(object? sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
+    }
+    private void HandleKeys(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && SearchBox.IsFocused && !string.IsNullOrEmpty(SearchBox.Text))
+        {
+            SearchBox.Clear();
+            e.Handled = true;
+        }
+    }
     private void Address_Changed(object? sender, SelectionChangedEventArgs e) { if (_ready) UpdateQr(); }
     private void Inbox_Changed(object? sender, SelectionChangedEventArgs e) { if (_ready) ShowItem(); }
     private void UpdateQr()
@@ -81,12 +118,14 @@ public partial class MainWindow : Window
         TextPreview.IsVisible = false; PreviewMessage.IsVisible = true;
         PhotoTools.IsVisible = false;
         var item = Selected;
-        CopyButton.IsEnabled = SaveButton.IsEnabled = item != null;
+        CopyButton.IsEnabled = SaveButton.IsEnabled = DeleteButton.IsEnabled = item != null;
+        ItemMeta.IsVisible = item != null;
         if (item == null)
         {
             UpdatePhotoRotation(null);
-            ItemTitle.Text = "Bereit für deinen Transfer."; ItemMeta.Text = "Fotos und Text vom iPhone direkt hierher.";
-            PreviewMessage.Text = "Ein Foto. Ein Link. Ein bisschen Text."; return;
+            ItemTitle.Text = T("Preview");
+            PreviewMessage.Text = T("SelectInboxItem");
+            return;
         }
         ItemTitle.Text = item.Name; ItemMeta.Text = item.Summary + " · " + item.TimeLabel;
         try
@@ -103,7 +142,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException or InvalidOperationException or UnauthorizedAccessException)
         {
-            PreviewMessage.Text = "Keine Vorschau für dieses Format verfügbar. Das Original kann weiterhin gespeichert werden.";
+            PreviewMessage.Text = T("PreviewUnavailable");
             CopyButton.IsEnabled = false;
         }
         UpdatePhotoRotation(item);
@@ -112,7 +151,7 @@ public partial class MainWindow : Window
     {
         var rotation = _preview == null || item == null ? 0 : _imageRotations.GetValueOrDefault(item.Id);
         PhotoLayout.LayoutTransform = new RotateTransform(rotation);
-        SaveButton.Content = rotation == 0 ? "Speichern …" : "Als PNG speichern …";
+        SaveButton.Content = rotation == 0 ? T("SaveAs") : T("SavePngAs");
         SaveOriginalButton.IsVisible = rotation != 0;
     }
     private void RotatePhotoLeft_Click(object? sender, RoutedEventArgs e) => RotatePhoto(-90);
@@ -128,8 +167,8 @@ public partial class MainWindow : Window
     private static int CheckImageSize(string path)
     {
         using var codec = SKCodec.Create(path);
-        if (codec == null) throw new NotSupportedException("Kein passender Bilddecoder verfügbar.");
-        if ((long)codec.Info.Width * codec.Info.Height > 80_000_000) throw new NotSupportedException("Bild zu groß für die Vorschau.");
+        if (codec == null) throw new NotSupportedException(T("DecoderUnavailable"));
+        if ((long)codec.Info.Width * codec.Info.Height > 80_000_000) throw new NotSupportedException(T("ImageTooLarge"));
         return codec.Info.Width;
     }
     private async void Copy_Click(object? sender, RoutedEventArgs e)
@@ -147,7 +186,7 @@ public partial class MainWindow : Window
                 catch { image.Dispose(); throw; }
                 _clipboardImage?.Dispose(); _clipboardImage = image;
             }
-            Notify("In die Zwischenablage kopiert.");
+            Notify(T("Copied"));
         });
     }
     private async void Save_Click(object? sender, RoutedEventArgs e) => await SaveItemAsync();
@@ -159,11 +198,11 @@ public partial class MainWindow : Window
         await TryAsync(async () =>
         {
             var name = item.Kind == "text" ? "Text-" + item.Received.ToLocalTime().ToString("yyyyMMdd-HHmmss") + ".txt" : item.Name;
-            var options = new FilePickerSaveOptions { Title = "Speichern", SuggestedFileName = name, ShowOverwritePrompt = true };
+            var options = new FilePickerSaveOptions { Title = T("Save"), SuggestedFileName = name, ShowOverwritePrompt = true };
             if (rotation != 0)
             {
-                options.Title = "Gedrehtes Bild als PNG speichern";
-                options.SuggestedFileName = Path.GetFileNameWithoutExtension(name) + "-gedreht.png";
+                options.Title = T("SaveRotatedImage");
+                options.SuggestedFileName = Path.GetFileNameWithoutExtension(name) + T("RotatedSuffix");
                 options.DefaultExtension = "png";
                 options.FileTypeChoices = [FilePickerFileTypes.ImagePng];
             }
@@ -171,7 +210,7 @@ public partial class MainWindow : Window
             if (target == null) return;
             var path = _store.DataPath(item);
             if (target.TryGetLocalPath() is { } targetPath && string.Equals(Path.GetFullPath(targetPath), Path.GetFullPath(path), AppPaths.Comparison))
-                throw new IOException("Bitte einen anderen Speicherort als die Datei im Eingang wählen.");
+                throw new IOException(T("ChooseDifferentFile"));
 
             await using var input = File.OpenRead(path);
             using var png = rotation == 0 ? null : EncodeRotatedPng(input, rotation);
@@ -181,12 +220,12 @@ public partial class MainWindow : Window
                 if (png == null) await input.CopyToAsync(output);
                 else png.SaveTo(output);
             }
-            Notify("Gespeichert: " + target.Name);
+            Notify(T("Saved", target.Name));
         });
     }
     private static SKData EncodeRotatedPng(Stream input, int rotation)
     {
-        using var source = SKBitmap.Decode(input) ?? throw new NotSupportedException("Kein passender Bilddecoder verfügbar.");
+        using var source = SKBitmap.Decode(input) ?? throw new NotSupportedException(T("DecoderUnavailable"));
         var swapDimensions = rotation is 90 or 270;
         using var result = new SKBitmap(source.Info.WithSize(swapDimensions ? source.Height : source.Width, swapDimensions ? source.Width : source.Height));
         using var canvas = new SKCanvas(result);
@@ -194,46 +233,62 @@ public partial class MainWindow : Window
         canvas.Translate(result.Width / 2f, result.Height / 2f);
         canvas.RotateDegrees(rotation);
         canvas.DrawBitmap(source, -source.Width / 2f, -source.Height / 2f);
-        return result.Encode(SKEncodedImageFormat.Png, 100) ?? throw new IOException("Das gedrehte Bild konnte nicht als PNG gespeichert werden.");
+        return result.Encode(SKEncodedImageFormat.Png, 100) ?? throw new IOException(T("PngEncodingFailed"));
     }
     private async void Delete_Click(object? sender, RoutedEventArgs e)
     {
         if (Selected is not { } item) return;
-        await TryAsync(() => { _store.Delete(item); _imageRotations.Remove(item.Id); Refresh(); Notify("Aus dem Eingang gelöscht."); return Task.CompletedTask; });
+        var choice = await Dialogs.Choose(this, T("DeleteItemQuestion"), T("DeleteItemBody", item.Name), "DeleteItem", "Cancel");
+        if (choice != "DeleteItem") return;
+        await TryAsync(() => { _store.Delete(item); _imageRotations.Remove(item.Id); Refresh(); Notify(T("Deleted")); return Task.CompletedTask; });
     }
-    private async void CopyLink_Click(object? sender, RoutedEventArgs e) => await TryAsync(async () => { if (Clipboard != null) await Clipboard.SetTextAsync(PairingUrl); Notify("Verbindungslink kopiert."); });
-    private async void Rotate_Click(object? sender, RoutedEventArgs e) => await TryAsync(() => { _server.RotateKey(); UpdateQr(); Notify("Zugangsschlüssel erneuert. iPhone neu verbinden."); return Task.CompletedTask; });
+    private async void CopyLink_Click(object? sender, RoutedEventArgs e) => await TryAsync(async () => { if (Clipboard != null) await Clipboard.SetTextAsync(PairingUrl); Notify(T("PairingLinkCopied")); });
+    private async void Rotate_Click(object? sender, RoutedEventArgs e) => await TryAsync(() => { _server.RotateKey(); UpdateQr(); Notify(T("NewKey")); return Task.CompletedTask; });
     private void Pause_Click(object? sender, RoutedEventArgs e)
     {
-        _server.Paused = !_server.Paused; PauseButton.Content = _server.Paused ? "Fortsetzen" : "Pausieren";
-        StatusLabel.Text = _server.Paused ? "Empfang pausiert" : "Empfang bereit";
+        _server.Paused = !_server.Paused;
+        SetReceiverStatus(_server.Paused ? "Paused" : "Ready");
+        StatusDot.Classes.Set("ready", !_server.Paused);
     }
+    private void SetReceiverStatus(string status)
+    {
+        _status = status;
+        StatusLabel.Text = T(status);
+        PauseButton.Content = T(_server.Paused ? "Resume" : "Pause");
+    }
+
     private async void Settings_Click(object? sender, RoutedEventArgs e)
     {
-        var window = new SettingsWindow(_store, _speaker, async (limits, directory, speechEnabled, speechLanguage) =>
+        var window = new SettingsWindow(_store, _speaker, async (limits, directory, speechEnabled, speechLanguage, appearance, uiLanguage) =>
         {
             var paused = _server.Paused; await _server.PauseAndDrainAsync();
             try
             {
                 var languageChanged = _store.Settings.SpeechLanguage != speechLanguage;
-                var notice = await _store.ApplySettingsAsync(limits, directory, speechEnabled, speechLanguage);
+                var notice = await _store.ApplySettingsAsync(limits, directory, speechEnabled, speechLanguage, appearance, uiLanguage);
                 if (!speechEnabled || languageChanged) _speaker.Stop();
                 return notice;
             }
             finally { _server.Paused = paused; }
         });
-        if (await window.ShowDialog<bool>(this)) { Refresh(); Notify(window.Notice ?? "Einstellungen gespeichert."); }
+        if (await window.ShowDialog<bool>(this))
+        {
+            App.ApplyUiLanguage(_store.Settings.UiLanguage);
+            App.ApplyAppearance(_store.Settings.Appearance);
+            SetReceiverStatus(_status);
+            Refresh(); Notify(window.Notice ?? T("SettingsSaved"));
+        }
     }
     private async void Guide_Click(object? sender, RoutedEventArgs e)
     {
         if (Clipboard != null) await Clipboard.SetTextAsync($"URL: {BaseUrl}/api/receive\nHeader X-Pocket-Key: {_server.Key}");
-        await Dialogs.Choose(this, "iPhone-Kurzbefehl einrichten", "In Apples Kurzbefehlen »Im Share-Sheet anzeigen« aktivieren. »Inhalte von URL abrufen«: Methode POST, Header X-Pocket-Key und Formularfeld files (Datei) oder text (Text). Endpunkt und Schlüssel wurden in die Zwischenablage kopiert. Für Fotos vorher optional nach JPEG konvertieren. Beide Geräte benötigen dasselbe Netzwerk.", "Schließen");
+        await Dialogs.Choose(this, T("ShortcutTitle"), T("ShortcutMint"), "Close");
     }
     private void Notify(string text) => Feedback.Text = text;
     private async Task TryAsync(Func<Task> action)
     {
         try { await action(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or InvalidOperationException) { Notify("Aktion fehlgeschlagen: " + ex.Message); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or InvalidOperationException) { Notify(T("ActionFailed", ex.Message)); }
     }
     private async void ClosingAsync(object? sender, WindowClosingEventArgs e)
     {
@@ -247,6 +302,6 @@ public partial class MainWindow : Window
             _preview?.Dispose(); _qr?.Dispose(); _clipboardImage?.Dispose(); _instanceLock.Dispose();
             _closed = true; Dispatcher.UIThread.Post(Close);
         }
-        catch (Exception ex) { IsEnabled = true; _closing = false; _server.Paused = paused; Notify(ex.Message); }
+        catch (Exception ex) { IsEnabled = true; _closing = false; _server.Paused = paused; Notify(T("CloseFailed", ex.Message)); }
     }
 }

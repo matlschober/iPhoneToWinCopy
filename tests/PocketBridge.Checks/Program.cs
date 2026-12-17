@@ -61,6 +61,14 @@ try
     server.Paused = true;
     using (var content = new FormUrlEncodedContent(new Dictionary<string, string> { ["text"] = "paused" }))
         Check((await client.PostAsync("/api/receive", content)).StatusCode == HttpStatusCode.ServiceUnavailable && store.Items.Length == 4, "Paused receiver rejects upload");
+    using (var request = new HttpRequestMessage(HttpMethod.Post, "/api/receive"))
+    {
+        request.Headers.AcceptLanguage.ParseAdd("en-GB");
+        request.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["text"] = "paused" });
+        using var rejected = await client.SendAsync(request);
+        Check(rejected.StatusCode == HttpStatusCode.ServiceUnavailable &&
+              (await rejected.Content.ReadAsStringAsync()).Contains("Receiving on the PC is paused."), "Receiver errors follow the phone UI language");
+    }
     server.Paused = false;
     using (var request = new HttpRequestMessage(HttpMethod.Get, "/api/status"))
     {
@@ -173,9 +181,12 @@ try
     var snapshot = store.Items;
     var originalBytes = File.ReadAllBytes(store.DataPath(snapshot[0]));
     var movedDirectory = Path.Combine(root, "relocated-cache");
-    await store.ApplySettingsAsync(store.Settings.Current with { MaxInboxMb = 1 }, movedDirectory, speechLanguage: "de");
+    await store.ApplySettingsAsync(store.Settings.Current with { MaxInboxMb = 1 }, movedDirectory,
+        speechLanguage: "de", appearance: "dark", uiLanguage: "en");
     Check(store.InboxDirectory == movedDirectory && new InboxStore(root).Items.Length == snapshot.Length, "Cache location persists and records survive relocation");
     Check(new AppSettings(root).SpeechLanguage == "de", "Speech language can be saved alongside a cache relocation");
+    Check(new AppSettings(root).Appearance == "dark", "Appearance is saved alongside a cache relocation");
+    Check(new AppSettings(root).UiLanguage == "en", "UI language is saved independently of speech during cache relocation");
     Check(File.ReadAllBytes(store.DataPath(snapshot[0])).SequenceEqual(originalBytes) && Directory.GetFiles(originalDirectory).Length == 0, "Relocation preserves bytes and clears previous inbox files");
     var occupiedDirectory = Path.Combine(root, "occupied-cache");
     Directory.CreateDirectory(occupiedDirectory);
@@ -185,12 +196,14 @@ try
     var failedDirectory = Path.Combine(root, "failed-cache");
     using (var locked = new FileStream(store.DataPath(snapshot.Last()), FileMode.Open, FileAccess.Read, FileShare.None))
     {
-        try { await store.ApplySettingsAsync(store.Settings.Current, failedDirectory, speechLanguage: "en"); Check(false, "Copy failure rolls back"); }
+        try { await store.ApplySettingsAsync(store.Settings.Current, failedDirectory, speechLanguage: "en", appearance: "light", uiLanguage: "de"); Check(false, "Copy failure rolls back"); }
         catch (IOException)
         {
             var settings = new AppSettings(root);
             Check(Directory.GetFiles(failedDirectory).Length == 0 && settings.InboxDirectory == movedDirectory && File.Exists(store.DataPath(snapshot[0])), "Interrupted relocation rolls back copied files and keeps old location");
             Check(settings.SpeechLanguage == "de", "Interrupted relocation preserves the saved speech language");
+            Check(settings.Appearance == "dark", "Interrupted relocation preserves the saved appearance");
+            Check(settings.UiLanguage == "en", "Interrupted relocation preserves the saved UI language");
         }
     }
     if (OperatingSystem.IsLinux())
@@ -221,6 +234,9 @@ try
     var legacySettings = new AppSettings(legacyRoot);
     Check(legacySettings.Current == custom && legacySettings.InboxDirectory == movedDirectory && !legacySettings.SpeechEnabled
           && legacySettings.SpeechLanguage == ReceiptSpeech.AutomaticLanguage, "Older settings preserve preferences and inherit the system speech language");
+    Check(legacySettings.Appearance == AppSettings.SystemAppearance, "Older settings default to the system appearance");
+    Check(legacySettings.UiLanguage == UiText.Automatic && UiText.ForPreference(legacySettings.UiLanguage).Language ==
+        ReceiptSpeech.LanguageCode(ReceiptSpeech.SystemLanguage()), "Older settings default to the system UI language");
 #if WINDOWS_UI_CHECKS
     Check(CleanupDialog.StorageUsage(128 * 1048576L, 512 * 1048576L) == "128,0 MB von 512 MB belegt", "Cleanup usage shows occupied and configured MB");
     Check(CleanupDialog.StorageUsage(1024 * 1048576L, 2048 * 1048576L) == "1,0 GB von 2 GB belegt", "Cleanup usage switches to GB");

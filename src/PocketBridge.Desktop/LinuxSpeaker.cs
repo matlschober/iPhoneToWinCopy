@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Threading.Channels;
+using static PocketBridge.UiText;
 
 namespace PocketBridge.Desktop;
 
@@ -13,9 +14,9 @@ internal sealed class LinuxSpeaker : IDisposable
     private int _generation;
     public string Describe(string language)
     {
-        if (_program == null) return "Sprachansage benötigt spd-say oder espeak-ng (optional).";
-        var prefix = language == ReceiptSpeech.AutomaticLanguage ? "Automatisch: " : "";
-        return $"{prefix}{ReceiptSpeech.LanguageName(ReceiptSpeech.ResolveLanguageTag(language))} · {Path.GetFileName(_program)}";
+        if (_program == null) return T("LinuxSpeechMissing");
+        var voice = $"{UiText.LanguageName(ReceiptSpeech.ResolveLanguageTag(language))} · {Path.GetFileName(_program)}";
+        return language == ReceiptSpeech.AutomaticLanguage ? T("SpeechAutomatic", voice) : voice;
     }
     public LinuxSpeaker(Action<string> report)
     {
@@ -62,9 +63,9 @@ internal sealed class LinuxSpeaker : IDisposable
                     try { await process.WaitForExitAsync(timeout.Token); }
                     catch (OperationCanceledException) { if (!process.HasExited) process.Kill(true); }
                     await output;
-                    if (process.HasExited && process.ExitCode != 0 && entry.Generation == Volatile.Read(ref _generation)) _report("Sprachansage fehlgeschlagen: " + (await errors).Trim());
+                    if (process.HasExited && process.ExitCode != 0 && entry.Generation == Volatile.Read(ref _generation)) _report(T("SpeechFailed", (await errors).Trim()));
                 }
-                catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { _report("Sprachansage: " + ex.Message); }
+                catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { _report(T("SpeechFailed", ex.Message)); }
                 finally { _current = null; }
             }
         }

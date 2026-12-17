@@ -93,7 +93,10 @@ Bereits vorbereitet:
 
 ### Mint-Desktop-Integration
 
+- Unter Einstellungen → Darstellung Hell, Dunkel und System prüfen, inklusive Neustart und laufendem Wechsel der Cinnamon-Farbvorgabe in System. Auf dem iPhone die drei Modi in Safari und die Lesbarkeit der Statusmeldungen prüfen.
+- Die Oberflächensprache in den Einstellungen und auf der Sendeseite zwischen Automatisch, Deutsch und Englisch wechseln. Nach Neustart bzw. Neuladen die Auswahl, die Dialogtexte und die eigenständige Einstellung der Sprachansage prüfen.
 - Fenster, Skalierung/HiDPI, Tastaturfokus, Dialoge und Mindestgröße auf dem Laptop prüfen. Der Linux-Client ist eine portierte Arbeitsoberfläche; visuelle Anpassungen an Cinnamon gehören zur Finalisierung.
+- Suche mit Strg+F, leere Trefferliste und einen Empfang bei aktiver Suche prüfen. Im Aufräumdialog und beim Löschen eines einzelnen Eintrags prüfen, dass die voreingestellte Auswahl die Daten erhält.
 - Text-Zwischenablage in einem anderen nativen Programm prüfen.
 - Bild-Zwischenablage mit z. B. LibreOffice, GIMP und Browser prüfen: tatsächliches Bild in voller Auflösung, nicht nur ein Dateipfad. Avalonia `SetBitmapAsync` verwendet das native Clipboard. **Besonders die Lebensdauer nach dem Schließen der App mit dem tatsächlich vorhandenen Clipboard-Manager prüfen**; Linux hat keine allgemeine Windows-`FlushAsync`-Entsprechung.
 - GTK-/Portal-Dateidialoge und Ordnerauswahl auf echten Dateien testen. Original-Speicherung per SHA-256 mit dem gesendeten Bild vergleichen. Vorhandene längere Zieldateien dürfen keinen alten Restinhalt behalten.
